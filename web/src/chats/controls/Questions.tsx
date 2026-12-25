@@ -1,3 +1,4 @@
+import { useDraftCompletion } from './useDraftCompletion';
 import { useRef, useState, type Ref } from 'react';
 import { Alert, Button, Stack, TextField, Typography } from '@mui/material';
 import type { EditorProps } from './useControlCommand';
@@ -11,6 +12,7 @@ export function Questions({
   save: EditorProps['save'];
 }) {
   const [draft, set] = useState<{ lines: string[]; token: string }>();
+  const saved = useDraftCompletion(draft, () => set(undefined));
   const lines = draft?.lines ?? data.questions;
   const fields = useRef<HTMLDivElement>(null);
   const invalid = lines.findIndex((line) => !line.trim());
@@ -32,9 +34,6 @@ export function Questions({
           direction="row"
           useFlexGap
           sx={{
-            position: 'sticky',
-            top: 'var(--cabinet-header-height,var(--cabinet-safe-top,0px))',
-            zIndex: 3,
             borderBottom: 1,
             borderColor: 'divider',
             bgcolor: 'background.paper',
@@ -54,7 +53,7 @@ export function Questions({
                   ? 'Заменить все вопросы (' + data.questions.length + ') одним?'
                   : undefined,
                 draft.token,
-                () => set(undefined),
+                saved,
               )
             }
           >
@@ -89,7 +88,14 @@ export function Questions({
         </Stack>
       )}
       {lines.map((line, i) => (
-        <Stack key={i} spacing={0.5} className="question-line">
+        <Stack
+          key={i}
+          spacing={0.5}
+          className="question-line"
+          onFocus={(e) => {
+            if (e.target.matches(':focus-visible')) e.target.scrollIntoView?.({ block: 'nearest' });
+          }}
+        >
           <TextField
             label={'Вопрос ' + (i + 1)}
             value={line}

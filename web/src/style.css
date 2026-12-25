@@ -1139,3 +1139,8 @@
 .report-values[data-switching='true'] td::before {
   color: var(--cabinet-muted);
 }
+
+/* MUI выводит диалоги, списки и меню за пределами скрытой формы. */
+body:has([data-access-paused]) .MuiModal-root {
+  display: none;
+}

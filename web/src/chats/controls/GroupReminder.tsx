@@ -1,5 +1,7 @@
+import { DraftEditor, useDraftBackup, type ReminderDraft } from './useEditorDraft';
+import { useDraftCompletion } from './useDraftCompletion';
 import { deadlineLabel, localMinute } from './deadline';
-import { useState } from 'react';
+import { useContext, useState } from 'react';
 import { Alert, Button, Stack, TextField, Typography } from '@mui/material';
 import { reminderLength, reminderTextLimit } from '../../../../src/contracts/reminder-text';
 import type { ControlState } from '../../../../src/contracts/cabinet-controls';
@@ -10,34 +12,42 @@ export function GroupReminder({
   data,
   save,
   initial,
+  pending = false,
   close,
 }: {
   data: Data;
   save: Save;
+  pending?: boolean;
   initial?: Data['drafts'][number] | undefined;
   close?: () => void;
 }) {
-  const [form, set] = useState<
-    | {
-        text: string;
-        at: string;
-        draft: { id: number; token: string } | null;
-        expected: string;
-        zone: string;
-      }
-    | undefined
-  >(
-    initial
-      ? {
-          text: initial.text,
-          at: '',
-          draft: { id: initial.id, token: initial.token },
-          expected: data.token,
-          zone: data.timezone,
-        }
+  const editor = useContext(DraftEditor);
+  const [restored] = useState(
+    editor?.draft?.kind === 'reminder' && editor.draft.draft?.id === initial?.id
+      ? editor.draft
       : undefined,
   );
-  const draft = form ?? {
+  const [submitted, mark] = useState<ReminderDraft>();
+  const [form, set] = useState<ReminderDraft | undefined>(
+    restored ??
+      (initial
+        ? {
+            kind: 'reminder',
+            text: initial.text,
+            at: '',
+            draft: { id: initial.id, token: initial.token },
+            expected: data.token,
+            zone: data.timezone,
+          }
+        : undefined),
+  );
+  useDraftBackup(pending && form === submitted ? undefined : form);
+  const saved = useDraftCompletion(form, () => {
+    set(undefined);
+    close?.();
+  });
+  const draft: ReminderDraft = form ?? {
+    kind: 'reminder',
     text: '',
     at: '',
     draft: null,
@@ -62,6 +72,11 @@ export function GroupReminder({
         {draft.draft ? 'Уточнить напоминание' : 'Напоминание всем'}
       </Typography>
 
+      {form && form === restored && (
+        <Alert severity="success" role="status">
+          Черновик восстановлен
+        </Alert>
+      )}
       {data.mode === 'silent' && (
         <Alert severity="info">
           В молчаливом режиме рассылка отключена. Смените режим в разделе «Поведение Пенька».
@@ -73,7 +88,9 @@ export function GroupReminder({
         minRows={2}
         label="Что напомнить"
         value={text}
-        onChange={(e) => set({ ...draft, text: e.target.value })}
+        onChange={(e) => {
+          set({ ...draft, text: e.target.value });
+        }}
         error={length > reminderTextLimit}
         helperText={
           length +
@@ -87,7 +104,9 @@ export function GroupReminder({
         slotProps={{ inputLabel: { shrink: true } }}
         label={'Когда · ' + data.timezone}
         value={at}
-        onChange={(e) => set({ ...draft, at: e.target.value })}
+        onChange={(e) => {
+          set({ ...draft, at: e.target.value });
+        }}
         error={past}
         helperText={
           past ? 'Выберите будущее время в беседе.' : 'Время указано по часовому поясу беседы.'
@@ -116,17 +135,15 @@ export function GroupReminder({
           disabled={
             stale || !length || length > reminderTextLimit || past || !at || data.mode === 'silent'
           }
-          onClick={() =>
+          onClick={() => {
+            if (!pending) mark(form);
             save(
               { kind: 'reminder', at, text: text.trim(), draft: draft.draft },
               'Отправить всем ' + deadlineLabel(at, data.timezone) + '?\n' + preview,
               draft.expected,
-              () => {
-                set((current) => (current === form ? undefined : current));
-                close?.();
-              },
-            )
-          }
+              saved,
+            );
+          }}
         >
           Назначить напоминание
         </Button>

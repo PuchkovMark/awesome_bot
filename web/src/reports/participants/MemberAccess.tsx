@@ -1,3 +1,4 @@
+import { LiveChanges } from '../../shared/live/LiveChanges';
 import { CabinetSession } from '../../app/CabinetNavigation';
 import { createContext, useContext, useState, type ReactNode } from 'react';
 import { Button, Dialog, DialogActions, DialogContent, DialogTitle } from '@mui/material';
@@ -33,20 +34,25 @@ export function MemberAccess({
   children: ReactNode;
   deny: (error: CabinetError) => void;
 }) {
+  const live = useContext(LiveChanges);
   const card = useContext(CabinetSession)?.member;
-  const [target, select] = useState<string>();
+  const [choice, select] = useState<{ user: string; settings: string | undefined }>();
+  const target = choice?.settings === live?.settings ? choice?.user : undefined;
   function close() {
     if (!canLeaveControls()) return false;
     select(undefined);
     return true;
   }
   useOverlayBack(target !== undefined, close);
+  const allowed = live !== null && live.canManage !== false;
   return (
-    <SelectMember.Provider value={select}>
+    <SelectMember.Provider
+      value={allowed ? (user) => select({ user, settings: live.settings }) : null}
+    >
       {children}
       <Dialog
         className="participant-dialog"
-        open={target !== undefined}
+        open={allowed && target !== undefined}
         onClose={close}
         maxWidth="sm"
         fullWidth
@@ -54,7 +60,7 @@ export function MemberAccess({
       >
         <DialogTitle id="rights-title">Права и ограничения</DialogTitle>
         <DialogContent>
-          {target !== undefined && (
+          {allowed && target !== undefined && (
             <ControlPanel
               view={view}
               chat={{ ...chat, title: chat.title ?? null }}

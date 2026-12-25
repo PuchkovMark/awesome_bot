@@ -2,6 +2,7 @@
 import { act } from 'react';
 import { createRoot } from 'react-dom/client';
 import { expect, test, vi } from 'vitest';
+import { controls } from './control-fixture';
 import { Cabinet } from '../src/app/Cabinet';
 import { createCabinetClient } from '../src/shared/api';
 import { localHash } from '../src/shared/local-route';
@@ -19,7 +20,8 @@ test('после карточки и соседнего отчёта «Наза�
     vi.fn(),
     async (path, init) => {
       if (path === '/api/access') return Response.json({ role: 'local' });
-      return Response.json(overviewReply(JSON.parse(String(init?.body))));
+      const q = JSON.parse(String(init?.body));
+      return Response.json(q.operation === 'local_controls' ? controls : overviewReply(q));
     },
   );
   const query = (selector: string) => host.querySelector<HTMLButtonElement>(selector)!;
@@ -63,6 +65,11 @@ test('после карточки и соседнего отчёта «Наза�
     expect(location.hash).toContain('section=activity');
     await move('back');
     expect(search().value).toBe('Орлова');
+    await act(async () => query('#cabinet-section-rights').click());
+    await act(() => vi.dynamicImportSettled());
+    await move('back');
+    expect(search().value).toBe('Орлова');
+    expect(document.activeElement).toBe(row());
   } finally {
     act(() => root.unmount());
     host.remove();

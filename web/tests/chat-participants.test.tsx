@@ -428,7 +428,7 @@ test('быстрая смена сортировки оставляет заго
     expect(rows.rows[0]!.textContent).toContain('Участник 1');
     delay = true;
     for (const control of [messages, requests, requests, messages, requests]) {
-      control.focus();
+      await act(async () => control.focus());
       await act(async () => control.click());
       expect(el.querySelector('thead')).toBe(header);
       expect(document.activeElement).toBe(control);

@@ -1,0 +1,153 @@
+[
+  {
+    "name": "member-card",
+    "members": 2000,
+    "maxBytes": 1981,
+    "directory": {
+      "medianMs": 9.718621499998335,
+      "p95Ms": 17.601936999999452
+    },
+    "previous": {
+      "medianMs": 11.11266500000238,
+      "p95Ms": 14.168240999999398
+    },
+    "overview": {
+      "medianMs": 11.542182500001218,
+      "p95Ms": 19.98319899999842
+    },
+    "medianMs": 17.248282499998822,
+    "p95Ms": 24.102148000001762
+  },
+  {
+    "name": "cabinet-refresh",
+    "members": 120,
+    "operations": {
+      "idle": {
+        "count": 12,
+        "bytes": 260,
+        "medianMs": 0.26898700000128883,
+        "p95Ms": 0.8754420000004757
+      },
+      "changed": {
+        "count": 12,
+        "bytes": 260,
+        "medianMs": 0.42628399999921385,
+        "p95Ms": 0.9028629999993427
+      },
+      "legacy": {
+        "count": 12,
+        "bytes": 472,
+        "medianMs": 0.36840549999942596,
+        "p95Ms": 0.6564709999984188
+      },
+      "filtered": {
+        "count": 12,
+        "bytes": 922,
+        "medianMs": 8.3242539999992,
+        "p95Ms": 13.032337999997253
+      },
+      "poll_idle": {
+        "count": 12,
+        "bytes": 195,
+        "medianMs": 0.31395400000110385,
+        "p95Ms": 0.9319629999990866
+      },
+      "poll_changed": {
+        "count": 12,
+        "bytes": 195,
+        "medianMs": 0.42204400000082387,
+        "p95Ms": 0.5970679999991262
+      },
+      "member_card": {
+        "count": 12,
+        "bytes": 1981,
+        "medianMs": 13.106106000001091,
+        "p95Ms": 22.75925500000085
+      },
+      "member_check": {
+        "count": 12,
+        "bytes": 239,
+        "medianMs": 1.5579724999988684,
+        "p95Ms": 4.1456490000018675
+      },
+      "member_stats": {
+        "count": 12,
+        "bytes": 1760,
+        "medianMs": 10.713855500000136,
+        "p95Ms": 13.79857599999741
+      }
+    }
+  },
+  {
+    "name": "cabinet-refresh",
+    "members": 2000,
+    "operations": {
+      "idle": {
+        "count": 12,
+        "bytes": 260,
+        "medianMs": 0.1860965000014403,
+        "p95Ms": 0.45242100000177743
+      },
+      "changed": {
+        "count": 12,
+        "bytes": 260,
+        "medianMs": 0.3856374999959371,
+        "p95Ms": 1.4282230000026175
+      },
+      "legacy": {
+        "count": 12,
+        "bytes": 472,
+        "medianMs": 0.24008650000178022,
+        "p95Ms": 1.939358000003267
+      },
+      "filtered": {
+        "count": 12,
+        "bytes": 924,
+        "medianMs": 9.793649499999447,
+        "p95Ms": 13.753171000003931
+      },
+      "poll_idle": {
+        "count": 12,
+        "bytes": 195,
+        "medianMs": 0.28968800000075134,
+        "p95Ms": 0.513450999998895
+      },
+      "poll_changed": {
+        "count": 12,
+        "bytes": 195,
+        "medianMs": 0.4403534999983094,
+        "p95Ms": 0.9899350000050617
+      },
+      "member_card": {
+        "count": 12,
+        "bytes": 1981,
+        "medianMs": 8.050562000000355,
+        "p95Ms": 27.409020999999484
+      },
+      "member_check": {
+        "count": 12,
+        "bytes": 239,
+        "medianMs": 1.1641789999994216,
+        "p95Ms": 2.5013269999981276
+      },
+      "member_stats": {
+        "count": 12,
+        "bytes": 1760,
+        "medianMs": 6.712671000001137,
+        "p95Ms": 27.34291200000007
+      }
+    }
+  },
+  {
+    "scenario": "member-history",
+    "source": "job",
+    "listMs": 213.73624700000005,
+    "cardMs": 236.12771299999986
+  },
+  {
+    "scenario": "member-history",
+    "source": "participant",
+    "listMs": 195.53792299999986,
+    "cardMs": 202.28325799999993
+  }
+]

@@ -6,6 +6,14 @@ import type {
   OperationResult,
 } from '../../../../src/contracts/cabinet-controls';
 import type { CabinetTarget } from '../../../../src/contracts/cabinet-bot';
+import type { Editor } from '../../shared/local-route';
+import {
+  controlReceipts,
+  matches,
+  publicationLabel,
+  subject,
+  type ControlReceipt,
+} from './control-receipts';
 import { CabinetError, type CabinetClient } from '../../shared/api';
 
 const savedLabels: Partial<Record<ControlAction['kind'] | OperationResult['kind'], string>> = {
@@ -31,6 +39,12 @@ const savedLabels: Partial<Record<ControlAction['kind'] | OperationResult['kind'
   persona: 'Персонаж изменён.',
   grant: 'Права Пенька выданы.',
   remove: 'Права Пенька сняты.',
+};
+const previousEdit: Partial<Record<ControlAction['kind'], string>> = {
+  reminder: 'Предыдущее напоминание назначено.',
+  welcome: 'Предыдущее приветствие сохранено.',
+  questions: 'Предыдущий список вопросов сохранён.',
+  quietHours: 'Предыдущий интервал сохранён.',
 };
 const labels = {
   tooLong: 'Сократите текст до 500 символов.',
@@ -68,11 +82,13 @@ const decisions: Partial<Record<ControlAction['kind'], string>> = {
   ban: 'Забанить',
   mute: 'Включить мут',
 };
+type Completion = () => void | 'edited';
 export type Save = (
   action: ControlAction,
   confirm?: string | { text: string; decision: string },
   expected?: string,
-  success?: () => void,
+  success?: Completion,
+  form?: string,
 ) => void;
 export type EditorProps = { data: ControlState; save: Save };
 export function useControlCommand(
@@ -81,48 +97,41 @@ export function useControlCommand(
   client: CabinetClient,
   refresh: () => void,
   denied: (e: CabinetError) => void,
+  section: Editor | 'mine',
 ) {
-  const key =
-    (view === 'owner' ? 'owner-control/' : 'control/') +
-    (chat ? chat.chatId + '/' + chat.generation : 'mine');
-  const currentTarget = useRef(chat);
-  const [pending, setPending] = useState(() => {
-    try {
-      const saved = sessionStorage.getItem(key);
-      if (!chat && saved) {
-        const [id, chatId, generation] = saved.split('/');
-        if (
-          !id ||
-          !chatId ||
-          !/^vk:[1-9]\d+$/.test(chatId) ||
-          !Number.isSafeInteger(Number(generation))
-        )
-          return null;
-        currentTarget.current = {
-          chatId: chatId as CabinetTarget['chatId'],
-          generation: Number(generation),
-        };
-        return id;
-      }
-      return saved;
-    } catch {
-      return null;
-    }
-  });
-  const submitted = useRef<
-    { id: string; complete?: () => void; kind: ControlAction['kind'] } | undefined
-  >(undefined);
+  const [store] = useState(() => controlReceipts(view, chat, section));
+  const [receipts, setReceipts] = useState(store.read);
+  useEffect(() => {
+    // Закрепляем метки старых опросов до первой сверки.
+    for (const row of receipts) if (typeof row.publication === 'string') store.write(row, false);
+  }, [receipts, store]);
+  const completions = useRef(new Map<string, Completion>());
   const lock = useRef(false);
   const [prompt, setPrompt] = useState<string>();
   const [decision, setDecision] = useState('Подтвердить');
   const resolveConfirmation = useRef<((confirmed: boolean) => void) | undefined>(undefined);
+  const returnTo = useRef<HTMLButtonElement | null>(null);
+  function restoreFocus(dialog: HTMLElement) {
+    const button = returnTo.current;
+    returnTo.current = null;
+    if (
+      button?.isConnected &&
+      (document.activeElement === document.body || dialog.contains(document.activeElement))
+    )
+      button.focus();
+  }
   function confirm(confirmed: boolean) {
     resolveConfirmation.current?.(confirmed);
     resolveConfirmation.current = undefined;
     setPrompt(undefined);
   }
-  const [busy, setBusy] = useState(false);
-  const [notice, setNotice] = useState<{ text: string; ok: boolean; target?: OperationResult }>();
+  const [flight, setFlight] = useState<{ requestId: string; checking: boolean }>();
+  const [notice, setNotice] = useState<{
+    text: string;
+    ok: boolean;
+    target?: OperationResult;
+    requestId?: string;
+  }>();
   const live = useRef(true);
   useEffect(() => {
     live.current = true;
@@ -131,42 +140,53 @@ export function useControlCommand(
       resolveConfirmation.current?.(false);
     };
   }, []);
-  function remember(id: string | null) {
-    setPending(id);
-    try {
-      if (id)
-        sessionStorage.setItem(
-          key,
-          chat
-            ? id
-            : [id, currentTarget.current?.chatId, currentTarget.current?.generation].join('/'),
-        );
-      else sessionStorage.removeItem(key);
-    } catch {
-      /* Сверка остаётся доступна в открытой вкладке. */
-    }
+  function forget(row: ControlReceipt) {
+    store.write(row, true);
+    completions.current.delete(row.requestId);
+    setReceipts((all) => all.filter((item) => item.requestId !== row.requestId));
   }
-  function run(requestId: string, request: () => Promise<ControlOutcome | undefined>) {
+  function run(
+    row: ControlReceipt,
+    request: (remember: () => void) => Promise<ControlOutcome | undefined>,
+    checking = false,
+  ) {
+    const { requestId } = row;
+    const publication = row.publication && publicationLabel(row.publication);
+    const failure = (text: string) =>
+      publication ? 'Публикация ' + publication + '. ' + text : text;
+    let sent = checking;
+    const remember = () => {
+      sent = true;
+      store.write(row, false);
+      setReceipts((all) => [...all, row]);
+    };
     if (lock.current) return;
     lock.current = true;
-    setBusy(true);
+    setFlight({ requestId, checking });
     setNotice(undefined);
-    request()
+    request(remember)
       .then((value) => {
         if (!live.current || !value) return;
         const { result } = value;
         const unresolved = ['working', 'unknown', 'absent'].includes(result);
-        remember(unresolved ? requestId : null);
-        const sent = submitted.current;
-        if (!unresolved) submitted.current = undefined;
+        const complete = completions.current.get(requestId);
+        if (!unresolved) forget(row);
         const target = 'target' in value ? value.target : undefined;
         let text: string = labels[result];
+        if (publication && !unresolved && result !== 'done')
+          text =
+            result === 'rejected' ? 'VK отклонил публикацию ' + publication + '.' : failure(text);
+        if (result === 'unknown' && row.kind === 'poll')
+          text = 'Результат неизвестен. Проверьте публикацию в VK.';
         if (result === 'done') {
-          if (sent?.id === requestId) sent.complete?.();
-          const kind = target?.kind ?? sent?.kind;
+          const edited = complete?.() === 'edited';
+          const kind = target?.kind ?? row.kind;
           if (kind) text = savedLabels[kind] ?? labels.done;
+          if (publication) text = 'Публикация ' + publication + ' подтверждена.';
+          if (edited && row.kind)
+            text = (previousEdit[row.kind] ?? text) + ' Новые правки не отправлены.';
         }
-        setNotice({ text, ok: result === 'done', ...(target && { target }) });
+        setNotice({ requestId, text, ok: result === 'done', ...(target && { target }) });
         if (
           !unresolved &&
           [
@@ -188,105 +208,137 @@ export function useControlCommand(
           error instanceof CabinetError &&
           ['forbidden', 'sign_in_required', 'stale_request'].includes(error.reason)
         ) {
-          remember(null);
           denied(error);
           return;
         }
         if (
           error instanceof CabinetError &&
+          !checking &&
           ['not_sent', 'invalid_request'].includes(error.reason)
         ) {
-          submitted.current = undefined;
-          remember(null);
+          forget(row);
           setNotice({
-            text: 'Команда не отправлена. Обновите данные и повторите попытку.',
+            text: failure('Команда не отправлена. Обновите данные и повторите попытку.'),
             ok: false,
           });
           return;
         }
         setNotice({
-          text:
-            submitted.current?.id === requestId || pending
-              ? 'Не удалось получить ответ. Проверьте результат перед повтором.'
-              : 'Не удалось подготовить действие. Повторите попытку.',
+          requestId,
+          text: sent
+            ? 'Не удалось получить ответ. Проверьте результат перед повтором.'
+            : failure('Не удалось подготовить действие. Повторите попытку.'),
           ok: false,
         });
       })
       .finally(() => {
         lock.current = false;
-        if (live.current) setBusy(false);
+        if (live.current) setFlight(undefined);
       })
-      .catch(() => setBusy(false));
+      .catch(() => setFlight(undefined));
   }
   function save(expected: string, target = chat): Save {
-    return (action, confirmation, original = expected, success) => {
-      if (pending || lock.current || !target) return;
+    return (action, confirmation, original = expected, success, form) => {
+      if (lock.current || !target) return;
       const { chatId, generation } = target;
-      currentTarget.current = target;
+      const object = subject(action, form);
+      const previous = receipts.find((r) => matches(r, target, object));
+      if (previous) {
+        setNotice({
+          ok: false,
+          requestId: previous.requestId,
+          text:
+            action.kind === 'reminder'
+              ? 'Сначала сверьте предыдущее назначение.'
+              : 'Сначала сверьте результат предыдущего действия.',
+        });
+        return;
+      }
       const requestId = crypto.randomUUID();
-      run(requestId, async () => {
-        const cmd = { chatId, generation, requestId, expected: original, action };
-        let ticket: string | null = null;
-        if (confirmation) {
-          const result = await client.detail({
+      const publication = action.kind === 'poll' ? store.nextPublication() : undefined;
+      run(
+        {
+          chatId,
+          generation,
+          requestId,
+          kind: action.kind,
+          subject: object,
+          ...(publication && { publication }),
+        },
+        async (remember) => {
+          const cmd = { chatId, generation, requestId, expected: original, action };
+          let ticket: string | null = null;
+          if (confirmation) {
+            // Во время подготовки fieldset отключён, и к открытию окна фокус уже потерян.
+            const trigger = document.activeElement;
+            const result = await client.detail({
+              ...cmd,
+              operation: view === 'owner' ? 'owner_prepare' : 'local_prepare',
+              ticket: null,
+              withResult: true,
+            });
+            if (result.result !== 'prepared' || !result.proof) return result;
+            if (!live.current) return;
+            const answer = await new Promise<boolean>((resolve) => {
+              resolveConfirmation.current = resolve;
+              if (typeof confirmation === 'string') {
+                setDecision(decisions[action.kind] ?? 'Подтвердить');
+                setPrompt(
+                  publication
+                    ? 'Публикация ' + publicationLabel(publication) + '\n' + confirmation
+                    : confirmation,
+                );
+              } else {
+                setDecision(confirmation.decision);
+                setPrompt(confirmation.text);
+              }
+            });
+            if (!live.current) return;
+            if (!answer) {
+              if (trigger instanceof HTMLButtonElement) returnTo.current = trigger;
+              return;
+            }
+            ticket = result.proof;
+          }
+          if (success) completions.current.set(requestId, success);
+          remember();
+          return client.detail({
             ...cmd,
-            operation: view === 'owner' ? 'owner_prepare' : 'local_prepare',
-            ticket: null,
+            operation: view === 'owner' ? 'owner_change' : 'local_change',
+            ticket,
             withResult: true,
           });
-          if (result.result !== 'prepared' || !result.proof) return result;
-          if (!live.current) return;
-          const answer = await new Promise<boolean>((resolve) => {
-            resolveConfirmation.current = resolve;
-            if (typeof confirmation === 'string') {
-              setDecision(decisions[action.kind] ?? 'Подтвердить');
-              setPrompt(confirmation);
-            } else {
-              setDecision(confirmation.decision);
-              setPrompt(confirmation.text);
-            }
-          });
-          if (!answer || !live.current) return;
-          ticket = result.proof;
-        }
-        submitted.current = {
-          id: requestId,
-          kind: action.kind,
-          ...(success && { complete: success }),
-        };
-        remember(requestId);
-        return client.detail({
-          ...cmd,
-          operation: view === 'owner' ? 'owner_change' : 'local_change',
-          ticket,
-          withResult: true,
-        });
-      });
+        },
+      );
     };
   }
-  function check() {
-    const target = currentTarget.current;
-    if (!target) return;
-    const { chatId, generation } = target;
-    if (pending)
-      run(pending, () =>
+  function check(row: ControlReceipt) {
+    if (!receipts.includes(row)) return;
+    const { chatId, generation, requestId } = row;
+    run(
+      row,
+      () =>
         client.detail({
           operation: view === 'owner' ? 'owner_receipt' : 'local_receipt',
           chatId,
           generation,
-          requestId: pending,
+          requestId,
           withResult: true,
         }),
-      );
+      true,
+    );
   }
   return {
     prompt,
     decision,
     confirm,
+    restoreFocus,
     save,
-    busy,
+    busy: flight !== undefined,
+    sending: flight?.requestId,
+    checking: flight?.checking,
     notice,
-    pending,
+    receipts,
     check,
     dismiss: () => setNotice(undefined),
   };

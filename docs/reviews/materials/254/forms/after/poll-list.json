@@ -1,0 +1,374 @@
+[
+  {
+    "До правки высоты": {
+      "role": "local",
+      "mini": false,
+      "samples": [
+        {
+          "phase": "before",
+          "kept": true,
+          "busy": "false",
+          "old": true,
+          "height": 226,
+          "y": 0,
+          "focus": "input",
+          "retained": true,
+          "blocked": false,
+          "scroll": false
+        },
+        {
+          "phase": "pending",
+          "kept": true,
+          "busy": "true",
+          "old": false,
+          "height": 36,
+          "y": 0,
+          "focus": "select",
+          "retained": true,
+          "blocked": false,
+          "scroll": false
+        },
+        {
+          "phase": "error",
+          "kept": true,
+          "busy": "false",
+          "old": false,
+          "height": 80,
+          "y": 0,
+          "focus": "select",
+          "retained": true,
+          "blocked": false,
+          "scroll": false
+        },
+        {
+          "phase": "ready",
+          "kept": true,
+          "busy": "false",
+          "old": false,
+          "height": 178,
+          "y": 0,
+          "focus": "list",
+          "retained": true,
+          "blocked": false,
+          "scroll": false
+        },
+        {
+          "phase": "page error",
+          "kept": true,
+          "busy": "false",
+          "old": false,
+          "height": 120,
+          "y": 0,
+          "focus": "list",
+          "retained": true,
+          "blocked": false,
+          "scroll": false
+        },
+        {
+          "phase": "page ready",
+          "kept": true,
+          "busy": "false",
+          "old": false,
+          "height": 266,
+          "y": 0,
+          "focus": "list",
+          "retained": true,
+          "blocked": false,
+          "scroll": false
+        },
+        {
+          "phase": "late",
+          "kept": true,
+          "busy": "false",
+          "old": false,
+          "height": 226,
+          "y": 0,
+          "focus": "select",
+          "retained": true,
+          "blocked": false,
+          "scroll": false
+        }
+      ],
+      "reads": 8,
+      "changes": 0
+    },
+    "Итог": {
+      "role": "local",
+      "mini": false,
+      "samples": [
+        {
+          "phase": "before",
+          "kept": true,
+          "busy": "false",
+          "old": true,
+          "height": 226,
+          "y": 0,
+          "focus": "input",
+          "retained": true,
+          "blocked": false,
+          "scroll": false
+        },
+        {
+          "phase": "pending",
+          "kept": true,
+          "busy": "true",
+          "old": false,
+          "height": 226,
+          "y": 0,
+          "focus": "select",
+          "retained": true,
+          "blocked": false,
+          "scroll": false
+        },
+        {
+          "phase": "error",
+          "kept": true,
+          "busy": "false",
+          "old": false,
+          "height": 80,
+          "y": 0,
+          "focus": "select",
+          "retained": true,
+          "blocked": false,
+          "scroll": false
+        },
+        {
+          "phase": "ready",
+          "kept": true,
+          "busy": "false",
+          "old": false,
+          "height": 178,
+          "y": 0,
+          "focus": "list",
+          "retained": true,
+          "blocked": false,
+          "scroll": false
+        },
+        {
+          "phase": "page error",
+          "kept": true,
+          "busy": "false",
+          "old": false,
+          "height": 120,
+          "y": 0,
+          "focus": "list",
+          "retained": true,
+          "blocked": false,
+          "scroll": false
+        },
+        {
+          "phase": "page ready",
+          "kept": true,
+          "busy": "false",
+          "old": false,
+          "height": 266,
+          "y": 0,
+          "focus": "list",
+          "retained": true,
+          "blocked": false,
+          "scroll": false
+        },
+        {
+          "phase": "late",
+          "kept": true,
+          "busy": "false",
+          "old": false,
+          "height": 226,
+          "y": 12,
+          "focus": "select",
+          "retained": true,
+          "blocked": false,
+          "scroll": false
+        }
+      ],
+      "reads": 8,
+      "changes": 0
+    }
+  },
+  {
+    "До правки высоты": {
+      "role": "owner",
+      "mini": true,
+      "samples": [
+        {
+          "phase": "before",
+          "kept": true,
+          "busy": "false",
+          "old": true,
+          "height": 226,
+          "y": 0,
+          "focus": "input",
+          "retained": true,
+          "blocked": false,
+          "scroll": false
+        },
+        {
+          "phase": "pending",
+          "kept": true,
+          "busy": "true",
+          "old": false,
+          "height": 36,
+          "y": 0,
+          "focus": "select",
+          "retained": true,
+          "blocked": false,
+          "scroll": false
+        },
+        {
+          "phase": "error",
+          "kept": true,
+          "busy": "false",
+          "old": false,
+          "height": 100,
+          "y": 0,
+          "focus": "select",
+          "retained": true,
+          "blocked": false,
+          "scroll": false
+        },
+        {
+          "phase": "ready",
+          "kept": true,
+          "busy": "false",
+          "old": false,
+          "height": 178,
+          "y": 0,
+          "focus": "list",
+          "retained": true,
+          "blocked": false,
+          "scroll": false
+        },
+        {
+          "phase": "page error",
+          "kept": true,
+          "busy": "false",
+          "old": false,
+          "height": 140,
+          "y": 0,
+          "focus": "list",
+          "retained": true,
+          "blocked": false,
+          "scroll": false
+        },
+        {
+          "phase": "page ready",
+          "kept": true,
+          "busy": "false",
+          "old": false,
+          "height": 266,
+          "y": 0,
+          "focus": "list",
+          "retained": true,
+          "blocked": false,
+          "scroll": false
+        },
+        {
+          "phase": "late",
+          "kept": true,
+          "busy": "false",
+          "old": false,
+          "height": 226,
+          "y": 0,
+          "focus": "select",
+          "retained": true,
+          "blocked": false,
+          "scroll": false
+        }
+      ],
+      "reads": 8,
+      "changes": 0
+    },
+    "Итог": {
+      "role": "owner",
+      "mini": true,
+      "samples": [
+        {
+          "phase": "before",
+          "kept": true,
+          "busy": "false",
+          "old": true,
+          "height": 226,
+          "y": 0,
+          "focus": "input",
+          "retained": true,
+          "blocked": false,
+          "scroll": false
+        },
+        {
+          "phase": "pending",
+          "kept": true,
+          "busy": "true",
+          "old": false,
+          "height": 226,
+          "y": 0,
+          "focus": "select",
+          "retained": true,
+          "blocked": false,
+          "scroll": false
+        },
+        {
+          "phase": "error",
+          "kept": true,
+          "busy": "false",
+          "old": false,
+          "height": 100,
+          "y": 0,
+          "focus": "select",
+          "retained": true,
+          "blocked": false,
+          "scroll": false
+        },
+        {
+          "phase": "ready",
+          "kept": true,
+          "busy": "false",
+          "old": false,
+          "height": 178,
+          "y": 0,
+          "focus": "list",
+          "retained": true,
+          "blocked": false,
+          "scroll": false
+        },
+        {
+          "phase": "page error",
+          "kept": true,
+          "busy": "false",
+          "old": false,
+          "height": 140,
+          "y": 27,
+          "focus": "list",
+          "retained": true,
+          "blocked": false,
+          "scroll": false
+        },
+        {
+          "phase": "page ready",
+          "kept": true,
+          "busy": "false",
+          "old": false,
+          "height": 266,
+          "y": 27,
+          "focus": "list",
+          "retained": true,
+          "blocked": false,
+          "scroll": false
+        },
+        {
+          "phase": "late",
+          "kept": true,
+          "busy": "false",
+          "old": false,
+          "height": 226,
+          "y": 56,
+          "focus": "select",
+          "retained": true,
+          "blocked": false,
+          "scroll": false
+        }
+      ],
+      "reads": 8,
+      "changes": 0
+    }
+  }
+]

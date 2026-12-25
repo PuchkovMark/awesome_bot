@@ -1,0 +1,32 @@
+import { passportSections } from '../../src/contracts/chat-passport';
+import type { ControlState } from '../../src/contracts/cabinet-controls';
+export const controls: ControlState = {
+  token: 't'.repeat(43),
+  mode: 'normal',
+  greeting: true,
+  invitation: false,
+  welcomeText: 'Привет, {имя}!',
+  legacyGreeting: false,
+  questions: [],
+  passport: passportSections.map((section) => ({
+    section,
+    text: section === 'rules' ? 'Тишина' : null,
+    revision: 0,
+  })),
+  personas: [],
+  persona: null,
+  timezone: 'Europe/Moscow',
+  quietHours: null,
+  pausedUntil: null,
+  autonomousDisabled: false,
+  explanation: null,
+  polls: [],
+  pollMode: 'unavailable',
+  moderation: false,
+  complete: false,
+  people: [],
+  restrictions: [],
+  drafts: [],
+  pin: { known: false, canPin: false, current: null, preview: null, requests: [] },
+  history: { count: 0, through: 0 },
+};

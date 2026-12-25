@@ -1,3 +1,4 @@
+import { compatibleReply } from '../backend/src/cabinet-response';
 import { webFixture } from './helpers/web-cabinet';
 import { issueSession } from '../backend/src/session';
 import type { CabinetQuery } from '../src/contracts/cabinet-bot';
@@ -506,4 +507,24 @@ test('локальная проекция токенов проверяется 
     server.closeAllConnections();
     files.cleanup();
   }
+});
+
+test('расширенная сводка, старая сводка и неполный ответ различимы на границе кабинета', () => {
+  const q = { operation: 'watch', view: 'local', chatId: 'vk:2000000042', generation: 1 } as const;
+  const key = 's'.repeat(43);
+  const old = { ...q, topic: 'overview' } as const;
+  const current = { ...q, topic: 'overview_reports' } as const;
+  const changes = { messages: key, participants: key, settings: key };
+  const reply = { ok: true, value: { topic: old.topic, cursor: key, changes } };
+  const extended = {
+    ok: true,
+    value: { topic: current.topic, cursor: key, changes: { ...changes, reports: key } },
+  };
+  expect(cabinetQuery(old)).toEqual(old);
+  expect(cabinetQuery(current)).toEqual(current);
+  expect(compatibleReply(old, reply)).toBe(true);
+  expect(compatibleReply(current, extended)).toBe(true);
+  expect(compatibleReply(old, extended)).toBe(false);
+  expect(compatibleReply(current, reply)).toBe(false);
+  expect(compatibleReply(current, { ok: true, value: { ...extended.value, changes } })).toBe(false);
 });

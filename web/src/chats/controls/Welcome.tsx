@@ -1,3 +1,4 @@
+import { useDraftCompletion } from './useDraftCompletion';
 import { useRef, useState } from 'react';
 import {
   Alert,
@@ -17,6 +18,7 @@ import { Questions } from './Questions';
 
 export function Welcome({ data, save }: EditorProps) {
   const [draft, set] = useState<{ text: string | null; token: string }>();
+  const saved = useDraftCompletion(draft, () => set(undefined));
   const questions = useRef<HTMLHeadingElement>(null);
   const [sample, preview] = useState('one');
   const value = draft ? draft.text : data.welcomeText;
@@ -141,9 +143,7 @@ export function Welcome({ data, save }: EditorProps) {
           <Button
             variant="contained"
             disabled={invalid || draft.token !== data.token}
-            onClick={() =>
-              save({ kind: 'welcome', value }, undefined, draft.token, () => set(undefined))
-            }
+            onClick={() => save({ kind: 'welcome', value }, undefined, draft.token, saved)}
           >
             Сохранить приветствие
           </Button>

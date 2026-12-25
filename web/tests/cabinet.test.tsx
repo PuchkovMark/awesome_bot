@@ -171,7 +171,7 @@ test('карточка сохраняет поля при обновлении �
     await render('budget');
     const limit = element.querySelector<HTMLInputElement>('input[name="limit"]')!;
     expect(element.textContent).toContain('Штатный');
-    limit.focus();
+    await act(async () => limit.focus());
     await act(async () => {
       Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(
         limit,
@@ -205,12 +205,14 @@ test('карточка сохраняет поля при обновлении �
       await act(async () => toggle.click());
       return document.querySelector<HTMLElement>('[role="dialog"]')!;
     };
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
     const dialog = await open();
     expect(dialog.textContent).toContain(chat.title);
     expect(dialog.textContent).toContain('записывать новые сообщения в журнал');
     expect(changes).toHaveLength(0);
     await act(async () => dialog.querySelector('button')!.click());
-    await vi.waitFor(() => expect(document.querySelector('[role="dialog"]')).toBeNull());
+    await act(() => vi.advanceTimersByTimeAsync(350));
+    expect(document.querySelector('[role="dialog"]')).toBeNull();
     expect(changes).toHaveLength(0);
     const confirm = (await open()).querySelectorAll('button')[1]!;
     await act(async () => {
@@ -226,6 +228,8 @@ test('карточка сохраняет поля при обновлении �
         requestId: expect.any(String),
       },
     ]);
+    await act(() => vi.advanceTimersByTimeAsync(350));
+    expect(document.querySelector('[role="dialog"]')).toBeNull();
     expect(toggle.textContent).toBe('Включить бота');
     await act(async () => toggle.click());
     expect(changes).toHaveLength(2);
@@ -239,6 +243,7 @@ test('карточка сохраняет поля при обновлении �
     expect(changed).toHaveBeenCalledTimes(2);
   } finally {
     await act(async () => root.unmount());
+    vi.useRealTimers();
     element.remove();
   }
 });

@@ -36,7 +36,7 @@ test('сутки UTC и сообщения меняют только относ�
       createdAt: at - 5000,
     });
     const snapshot = (
-      topic: 'conversation' | 'memory' | 'budget' | 'members' | 'polls',
+      topic: 'conversation' | 'memory' | 'budget' | 'members' | 'polls' | 'overview_reports',
       now = at,
     ) =>
       cabinetSnapshot(
@@ -57,6 +57,9 @@ test('сутки UTC и сообщения меняют только относ�
       budget = snapshot('budget'),
       polls = snapshot('polls');
     expect(snapshot('members', at + 1000)).not.toEqual(snapshot('members'));
+    expect(snapshot('overview_reports', at + 1000).reports).not.toBe(
+      snapshot('overview_reports').reports,
+    );
     await storage.messages.append(scope, {
       chatId: scope.chatId,
       messageId: '1',

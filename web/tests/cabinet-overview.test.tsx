@@ -156,3 +156,95 @@ test('отзыв прав при смене периода закрывает и
     f.close();
   }
 });
+
+test('обзор обновляет обращения и отказы, затем только доставку без чтения соседних блоков', async () => {
+  let version = 0,
+    fail = false;
+  const f = await mount((q) => {
+    const reply = overviewReply(q);
+    if (q.operation === 'watch' && q.topic === 'overview_reports' && 'changes' in reply) {
+      reply.cursor = String(version).repeat(43);
+      reply.changes.reports = reply.cursor;
+      if (version) reply.changes.messages = 'b'.repeat(43);
+    }
+    if (q.operation === 'members' && 'messageTimeline' in reply && reply.messageTimeline && version)
+      reply.messageTimeline.total.count = 313;
+    if (q.operation === 'local_report' && 'report' in reply && reply.report.total && version) {
+      if (fail) return Promise.resolve(Response.json({ error: 'unavailable' }, { status: 503 }));
+      Object.assign(reply.report.total, {
+        requests: '25',
+        quota: '2',
+        delivered: version === 1 ? '23' : '24',
+      });
+    }
+    return Promise.resolve(Response.json(reply));
+  });
+  try {
+    expect(f.numbers().slice(0, 4)).toEqual(['312', '24', '23', '1']);
+    version++;
+    await act(() => vi.advanceTimersByTimeAsync(110));
+    expect(f.numbers().slice(0, 4)).toEqual(['313', '25', '23', '2']);
+    const start = f.seen.length;
+    version++;
+    fail = true;
+    await act(() => vi.advanceTimersByTimeAsync(110));
+    expect(f.host.textContent).toContain('Показаны прежние данные');
+    expect(f.numbers()[2]).toBe('23');
+    fail = false;
+    await f.click('Повторить');
+    expect(f.numbers()[2]).toBe('24');
+    expect(f.host.textContent).not.toContain('Показаны прежние данные');
+    expect(
+      f.seen
+        .slice(start)
+        .filter((q) => q.operation !== 'watch')
+        .map((q) => q.operation),
+    ).toEqual(['local_report', 'local_report']);
+  } finally {
+    f.close();
+  }
+});
+
+test('старый сервер оставляет доступным обновление сводки вручную', async () => {
+  const f = await mount((q) =>
+    q.operation === 'watch' && q.topic === 'overview_reports'
+      ? Promise.resolve(Response.json({ error: 'invalid_request' }, { status: 400 }))
+      : undefined,
+  );
+  try {
+    expect(f.host.textContent).toContain('Обновите показатели вручную');
+    expect(f.numbers()[0]).toBe('312');
+    await f.click('Обновить показатели');
+    expect(f.seen.filter((q) => q.operation === 'local_report')).toHaveLength(2);
+  } finally {
+    f.close();
+  }
+});
+
+test('повтор блока работы Пенька дожидается ответа, не затрагивая соседние данные', async () => {
+  const delayed = Promise.withResolvers<Response>();
+  let reads = 0;
+  const f = await mount((q) => {
+    if (q.operation === 'local_report') {
+      reads++;
+      return reads === 1 ? Promise.resolve(new Response(null, { status: 503 })) : delayed.promise;
+    }
+  });
+  try {
+    const roster = f.host.querySelector('.overview-roster');
+    await f.click('Повторить');
+    expect(f.host.textContent).toContain('Обновляем показатели');
+    expect(
+      f.host.querySelector('[aria-label="Показатели за период"]')?.getAttribute('aria-busy'),
+    ).toBe('true');
+    expect(f.numbers()[0]).toBe('312');
+    await act(() => vi.advanceTimersByTimeAsync(1400));
+    const q = f.seen.find((q) => q.operation === 'local_report')!;
+    await act(async () => delayed.resolve(Response.json(overviewReply(q))));
+    expect(reads).toBe(2);
+    expect(f.numbers()[1]).toBe('24');
+    expect(f.host.querySelector('.overview-roster')).toBe(roster);
+  } finally {
+    f.close();
+  }
+});

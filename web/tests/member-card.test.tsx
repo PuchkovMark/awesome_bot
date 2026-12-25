@@ -148,7 +148,7 @@ test('раскрытая анкета и версия фото сохраняю�
     expect(previews).toBe(1);
     expect(host.querySelectorAll('.person-fields dd')).toHaveLength(16);
     const expand = [...host.querySelectorAll('button')].find((b) => b.textContent === 'Свернуть')!;
-    expand.focus();
+    await act(async () => expand.focus());
     const check = Promise.withResolvers<ReturnType<typeof permission>>();
     detail.mockImplementationOnce(async () => check.promise);
     await act(async () => window.dispatchEvent(new Event('pagehide')));

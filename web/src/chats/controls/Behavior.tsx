@@ -1,3 +1,4 @@
+import { useDraftCompletion } from './useDraftCompletion';
 import {
   Autocomplete,
   Alert,
@@ -23,6 +24,7 @@ export function Behavior({ data, save }: EditorProps) {
   const persona = data.personas.find((p) => p.id === data.persona);
   const [extension, setExtension] = useState('15');
   const [draft, set] = useState<{ start: string; end: string; token: string }>();
+  const saved = useDraftCompletion(draft, () => set(undefined));
   const hours = draft ?? {
     start: time(data.quietHours?.start ?? 1380),
     end: time(data.quietHours?.end ?? 480),
@@ -139,7 +141,7 @@ export function Behavior({ data, save }: EditorProps) {
               },
               undefined,
               hours.token,
-              () => set(undefined),
+              saved,
             )
           }
         >
@@ -148,9 +150,7 @@ export function Behavior({ data, save }: EditorProps) {
         {draft && <Button onClick={() => set(undefined)}>Отмена</Button>}
         {data.quietHours && (
           <Button
-            onClick={() =>
-              save({ kind: 'quietHours', hours: null }, undefined, undefined, () => set(undefined))
-            }
+            onClick={() => save({ kind: 'quietHours', hours: null }, undefined, undefined, saved)}
           >
             Выключить тихие часы
           </Button>

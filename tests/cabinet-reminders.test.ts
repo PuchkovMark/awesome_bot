@@ -348,3 +348,30 @@ test.each([false, true])(
     }
   },
 );
+
+test('после потери ответа отмена видна в обоих расписаниях, сверка и повтор не меняют результат', async () => {
+  const f = await controlFixture({ clock: () => now });
+  try {
+    const store = reminderStore(f.storage);
+    store.group.save(f.scope, f.actor, 'all', now, fields, now, 50);
+    const group = { operation: 'group_reminders', view: 'local', ...f.target } as const;
+    const [item] = await list(f, group);
+    const { apply, command } = await prepareCancel(f, item!);
+    await apply();
+    const after = await list(f, mine);
+    expect(after).toMatchObject([{ id: item!.id, state: 'cancelled', text: null }]);
+    expect(
+      await f.call(
+        f.actor,
+        { operation: 'local_receipt', ...f.target, requestId: command.requestId },
+        f.session,
+      ),
+    ).toMatchObject({ value: { result: 'done' } });
+    expect(await apply()).toMatchObject({ value: { result: 'done' } });
+    expect(await list(f, mine)).toEqual(after);
+    expect(await list(f, group)).toMatchObject([{ id: item!.id, state: 'cancelled', text: null }]);
+    expect(store.group.next(fields.dueAt)).toBeUndefined();
+  } finally {
+    await f.storage.close();
+  }
+});

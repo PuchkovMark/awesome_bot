@@ -1,4 +1,5 @@
-import { useEffect, useEffectEvent, useLayoutEffect, useRef, useState } from 'react';
+import { DraftEditor } from './controls/useEditorDraft';
+import { useContext, useEffect, useEffectEvent, useLayoutEffect, useRef, useState } from 'react';
 import { Alert, Button, MenuItem, Stack, TextField, Typography } from '@mui/material';
 import type { CabinetTarget } from '../../../src/contracts/cabinet-bot';
 import type { ControlState } from '../../../src/contracts/cabinet-controls';
@@ -8,6 +9,7 @@ import type { View } from '../shared/local-route';
 import { useLiveRead } from '../shared/live/useLiveRead';
 import { ReadWarning } from '../shared/ui/ReadWarning';
 import { CabinetErrorPage } from '../shared/ui/CabinetErrorPage';
+import { matches, type ControlReceipt } from './controls/control-receipts';
 import { GroupReminder } from './controls/GroupReminder';
 import type { Command } from './controls/CommandFeedback';
 import { canLeaveControls } from './controls/navigation';
@@ -59,6 +61,44 @@ function Remaining({ expires }: { expires: number }) {
     <>{now >= expires ? 'Срок истёк' : 'Осталось ' + Math.ceil((expires - now) / 60000) + ' мин'}</>
   );
 }
+function forItem(row: ControlReceipt, item: CabinetReminder) {
+  return matches(row, item, item.kind + '/' + item.id);
+}
+function cancellationLabel(row: ControlReceipt) {
+  const match = /^(group|private|reply)\/([1-9]\d*)$/u.exec(row.subject);
+  const kind = match?.[1];
+  const suffix =
+    (match ? ' №' + match[2] : '') +
+    (kind === 'group' || kind === 'reply'
+      ? ' · беседа №' + (Number(row.chatId.slice(3)) - 2_000_000_000)
+      : '') +
+    (row.cancellation ? ' · попытка «' + row.cancellation + '»' : '');
+  if (kind === 'private')
+    return { title: 'Личное напоминание' + suffix, object: 'личного напоминания' + suffix };
+  if (kind === 'reply') return { title: 'Ответ вам' + suffix, object: 'ответа вам' + suffix };
+  const who = kind === 'group' ? ' всем' : '';
+  return { title: 'Напоминание' + who + suffix, object: 'напоминания' + who + suffix };
+}
+function Cancellation({ row, command }: { row: ControlReceipt; command: Command }) {
+  const label = cancellationLabel(row);
+  const notice = command.notice?.requestId === row.requestId ? command.notice : undefined;
+  return (
+    <div role="status" className="cancellation">
+      <strong>{label.title}</strong>
+      <small>
+        {command.sending === row.requestId ? 'Проверяем отмену…' : 'Отмена не подтверждена.'}
+      </small>
+      {notice && <small>{notice.text}</small>}
+      <Button
+        aria-label={'Сверить отмену ' + label.object}
+        disabled={command.busy}
+        onClick={() => command.check(row)}
+      >
+        Сверить отмену
+      </Button>
+    </div>
+  );
+}
 interface Props {
   client: CabinetClient;
   command: Command;
@@ -70,7 +110,11 @@ interface Props {
 export function ReminderList({ view, group, client, command, denied, stamp }: Props) {
   const [retry, bump] = useState(0);
   const [filter, select] = useState('next');
-  const [editing, edit] = useState<number>();
+  const editor = useContext(DraftEditor);
+  const restored = editor?.draft?.kind === 'reminder' ? editor.draft : undefined;
+  const [editing, edit] = useState<number | undefined>(
+    restored ? (restored.draft?.id ?? 0) : undefined,
+  );
   const [removed, remove] = useState<string>();
   const chat = group?.chat;
   const key = view + '/' + (chat ? chat.chatId + '/' + chat.generation : 'mine');
@@ -102,11 +146,25 @@ export function ReminderList({ view, group, client, command, denied, stamp }: Pr
     if (saved?.kind === 'reminder' && highlight.current)
       highlight.current.scrollIntoView?.({ block: 'nearest' });
   }, [saved, !!read?.data?.items.some((r) => r.kind === 'group' && String(r.id) === saved?.id)]);
+  const pending = command.receipts.filter((row) => row.kind === 'cancelReminder');
+  const remaining = (items: CabinetReminder[]) =>
+    pending
+      .filter(
+        (row) =>
+          !items.some((item) => forItem(row, item)) &&
+          (!row.otherList || read?.data?.items.some((item) => forItem(row, item))),
+      )
+      .map((row) => <Cancellation key={row.requestId} row={row} command={command} />);
   if (!read?.data)
-    return error ? (
-      <CabinetErrorPage section="расписание" retry={() => bump((n) => n + 1)} />
-    ) : (
-      <Alert severity="info">Загружаем расписание…</Alert>
+    return (
+      <>
+        {remaining([])}
+        {error ? (
+          <CabinetErrorPage section="расписание" retry={() => bump((n) => n + 1)} />
+        ) : (
+          <Alert severity="info">Загружаем расписание…</Alert>
+        )}
+      </>
     );
   const items = read.data.items;
   const drafts = items.filter((item) => item.state === 'draft');
@@ -134,6 +192,7 @@ export function ReminderList({ view, group, client, command, denied, stamp }: Pr
   }
   return (
     <Stack spacing={2.5}>
+      {remaining(visible)}
       <ReadWarning read={read} section="расписание" />
       <Stack
         direction="row"
@@ -163,7 +222,11 @@ export function ReminderList({ view, group, client, command, denied, stamp }: Pr
           key={editing}
           data={group.data}
           initial={draft}
+          pending={command.receipts.some(
+            (row) => row.kind === 'reminder' && row.subject === 'draft/' + editing,
+          )}
           close={() => {
+            editor?.change(undefined);
             edit(undefined);
             select('next');
           }}
@@ -182,6 +245,7 @@ export function ReminderList({ view, group, client, command, denied, stamp }: Pr
         <ul className="schedule">
           {visible.map((item, i) => {
             const { date, time } = when(item);
+            const checks = pending.filter((row) => forItem(row, item));
             const state = removed === identity(item) ? 'cancelled' : item.state;
             const highlightItem =
               saved?.kind === 'reminder' && item.kind === 'group' && String(item.id) === saved.id;
@@ -207,10 +271,18 @@ export function ReminderList({ view, group, client, command, denied, stamp }: Pr
                       {states[state]}
                     </small>
                   </div>
-                  {state === 'pending' && (
-                    <Button color="secondary" disabled={!!error} onClick={() => cancel(item)}>
-                      Отменить отправку
-                    </Button>
+                  {checks.length > 0 ? (
+                    <div>
+                      {checks.map((row) => (
+                        <Cancellation key={row.requestId} row={row} command={command} />
+                      ))}
+                    </div>
+                  ) : (
+                    state === 'pending' && (
+                      <Button color="secondary" disabled={!!error} onClick={() => cancel(item)}>
+                        Отменить отправку
+                      </Button>
+                    )
                   )}
                 </div>
               </li>

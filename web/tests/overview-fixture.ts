@@ -1,6 +1,7 @@
 import type { CabinetQuery } from '../../src/contracts/cabinet-bot';
 import type { MemberReport, MemberActivity } from '../../src/contracts/cabinet-participants';
 import { metricsWindow } from '../../src/core/chat-request-metrics';
+import { refreshKeys } from '../../src/contracts/cabinet-refresh';
 import { testMember } from './member-fixture';
 
 export const group = {
@@ -63,7 +64,15 @@ export function directory(
   };
 }
 export function overviewReply(q: CabinetQuery, updated = false) {
-  if (q.operation === 'watch') return { cursor: 'one', changes: {} };
+  if (q.operation === 'watch') {
+    const keys = q.topic ? refreshKeys(q.topic) : ['settings'];
+    return {
+      topic: q.topic,
+      ...(q.guard && { guard: 'g'.repeat(43) }),
+      cursor: 'a'.repeat(43),
+      changes: Object.fromEntries(keys.map((k) => [k, 'a'.repeat(43)])),
+    };
+  }
   if (q.operation === 'member_chats') return { chats: [group], next: null };
   if (q.operation === 'members') return directory(q, updated);
   if (q.operation === 'member_card') {

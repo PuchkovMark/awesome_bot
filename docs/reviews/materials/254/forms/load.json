@@ -1,0 +1,206 @@
+[
+  {
+    "at": 1798209512501,
+    "name": "member-card",
+    "members": 2000,
+    "maxBytes": 1981,
+    "directory": {
+      "medianMs": 10.369299500001944,
+      "p95Ms": 21.256993999999395
+    },
+    "previous": {
+      "medianMs": 11.754324499999711,
+      "p95Ms": 22.66379700000107
+    },
+    "overview": {
+      "medianMs": 14.87137850000181,
+      "p95Ms": 28.232584999997925
+    },
+    "medianMs": 16.35114700000122,
+    "p95Ms": 33.76586399999724
+  },
+  {
+    "at": 1798209517404,
+    "name": "cabinet-refresh",
+    "members": 120,
+    "plan": {
+      "participant": [
+        {
+          "id": 3,
+          "parent": 0,
+          "notused": 39,
+          "detail": "SEARCH chat_participants USING INDEX sqlite_autoindex_chat_participants_1 (chat_id=? AND user_id=?)"
+        }
+      ],
+      "polls": [
+        {
+          "id": 4,
+          "parent": 0,
+          "notused": 60,
+          "detail": "SEARCH chat_polls USING INDEX chat_poll_state (chat_id=? AND generation=? AND state=?)"
+        },
+        {
+          "id": 20,
+          "parent": 0,
+          "notused": 0,
+          "detail": "USE TEMP B-TREE FOR ORDER BY"
+        }
+      ]
+    },
+    "operations": {
+      "idle": {
+        "count": 12,
+        "bytes": 260,
+        "medianMs": 0.2255345000012312,
+        "p95Ms": 0.9706919999953243
+      },
+      "changed": {
+        "count": 12,
+        "bytes": 260,
+        "medianMs": 0.42112099999940256,
+        "p95Ms": 1.7067620000016177
+      },
+      "legacy": {
+        "count": 12,
+        "bytes": 472,
+        "medianMs": 0.34568299999955343,
+        "p95Ms": 1.876497000004747
+      },
+      "filtered": {
+        "count": 12,
+        "bytes": 922,
+        "medianMs": 7.12040849999903,
+        "p95Ms": 26.31816699999763
+      },
+      "poll_idle": {
+        "count": 12,
+        "bytes": 195,
+        "medianMs": 0.2562405000026047,
+        "p95Ms": 0.417779999996128
+      },
+      "poll_changed": {
+        "count": 12,
+        "bytes": 195,
+        "medianMs": 0.4338275000009162,
+        "p95Ms": 2.9268339999980526
+      },
+      "member_card": {
+        "count": 12,
+        "bytes": 1981,
+        "medianMs": 16.14542849999998,
+        "p95Ms": 31.25544400000217
+      },
+      "member_check": {
+        "count": 12,
+        "bytes": 239,
+        "medianMs": 1.3177099999957136,
+        "p95Ms": 10.391791000001831
+      },
+      "member_stats": {
+        "count": 12,
+        "bytes": 1760,
+        "medianMs": 12.468018999996275,
+        "p95Ms": 48.67459100000269
+      }
+    }
+  },
+  {
+    "at": 1798209538576,
+    "name": "cabinet-refresh",
+    "members": 2000,
+    "plan": {
+      "participant": [
+        {
+          "id": 3,
+          "parent": 0,
+          "notused": 39,
+          "detail": "SEARCH chat_participants USING INDEX sqlite_autoindex_chat_participants_1 (chat_id=? AND user_id=?)"
+        }
+      ],
+      "polls": [
+        {
+          "id": 4,
+          "parent": 0,
+          "notused": 60,
+          "detail": "SEARCH chat_polls USING INDEX chat_poll_state (chat_id=? AND generation=? AND state=?)"
+        },
+        {
+          "id": 20,
+          "parent": 0,
+          "notused": 0,
+          "detail": "USE TEMP B-TREE FOR ORDER BY"
+        }
+      ]
+    },
+    "operations": {
+      "idle": {
+        "count": 12,
+        "bytes": 260,
+        "medianMs": 0.16299549999894225,
+        "p95Ms": 0.2589349999980186
+      },
+      "changed": {
+        "count": 12,
+        "bytes": 260,
+        "medianMs": 0.23619799999869429,
+        "p95Ms": 0.6087749999933294
+      },
+      "legacy": {
+        "count": 12,
+        "bytes": 472,
+        "medianMs": 0.23529250000137836,
+        "p95Ms": 1.246777000000293
+      },
+      "filtered": {
+        "count": 12,
+        "bytes": 924,
+        "medianMs": 8.855302999996638,
+        "p95Ms": 14.315055999999458
+      },
+      "poll_idle": {
+        "count": 12,
+        "bytes": 195,
+        "medianMs": 0.2415835000028892,
+        "p95Ms": 0.37726300000213087
+      },
+      "poll_changed": {
+        "count": 12,
+        "bytes": 195,
+        "medianMs": 0.2691679999988992,
+        "p95Ms": 1.0165590000033262
+      },
+      "member_card": {
+        "count": 12,
+        "bytes": 1981,
+        "medianMs": 7.2658955000006245,
+        "p95Ms": 14.899905999998737
+      },
+      "member_check": {
+        "count": 12,
+        "bytes": 239,
+        "medianMs": 0.9923314999978174,
+        "p95Ms": 1.6269680000041262
+      },
+      "member_stats": {
+        "count": 12,
+        "bytes": 1760,
+        "medianMs": 6.290366499997617,
+        "p95Ms": 16.23087200000009
+      }
+    }
+  },
+  {
+    "at": 1798209542290,
+    "scenario": "member-history",
+    "source": "job",
+    "listMs": 251.4377099999997,
+    "cardMs": 312.199709
+  },
+  {
+    "at": 1798209542795,
+    "scenario": "member-history",
+    "source": "participant",
+    "listMs": 200.580649,
+    "cardMs": 237.37961600000017
+  }
+]

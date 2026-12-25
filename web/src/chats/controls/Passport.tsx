@@ -1,4 +1,5 @@
-import { useId, useRef, useState } from 'react';
+import { DraftEditor, type PassportDraft } from './useEditorDraft';
+import { useContext, useId, useRef, useState } from 'react';
 import { Alert, Button, Stack, TextField, Typography } from '@mui/material';
 import type { EditorProps } from './useControlCommand';
 import type { PassportSection } from '../../../../src/contracts/chat-passport';
@@ -12,8 +13,12 @@ export const names = {
 export function Passport({ data, save }: EditorProps) {
   const editor = useRef<HTMLTextAreaElement>(null);
   const editorId = useId();
-  const [section, choose] = useState<PassportSection>('rules');
-  const [draft, set] = useState<{ value: string; revision: number }>();
+  const session = useContext(DraftEditor);
+  const [local, update] = useState<PassportDraft>();
+  const { draft: current, change } = session ?? { draft: local, change: update };
+  const draft = current?.kind === 'passport' ? current : undefined;
+  const [section, choose] = useState<PassportSection>(draft?.section ?? 'rules');
+  const [restored] = useState(draft);
   const entry = data.passport.find((row) => row.section === section)!;
   const value = draft?.value ?? entry.text ?? '';
   const bytes = new TextEncoder().encode(value).length;
@@ -31,7 +36,7 @@ export function Passport({ data, save }: EditorProps) {
             onClick={() => {
               if (section === row.section) return;
               if (!draft || window.confirm('Отбросить несохранённую правку?')) {
-                set(undefined);
+                change(undefined);
                 choose(row.section);
               } else editor.current?.focus();
             }}
@@ -48,7 +53,12 @@ export function Passport({ data, save }: EditorProps) {
         label={names[section]}
         value={value}
         onChange={(e) =>
-          set({ value: e.target.value, revision: draft?.revision ?? entry.revision })
+          change({
+            kind: 'passport',
+            section,
+            value: e.target.value,
+            revision: draft?.revision ?? entry.revision,
+          })
         }
         error={bytes > 3000}
         helperText={
@@ -57,11 +67,18 @@ export function Passport({ data, save }: EditorProps) {
             : bytes + ' / 3000 байт UTF-8'
         }
       />
+      {draft && draft === restored && !stale && (
+        <Alert severity="success" role="status">
+          Черновик восстановлен
+        </Alert>
+      )}
       {stale && (
         <Alert severity="warning">
           Новая версия{' '}
           <Typography sx={{ whiteSpace: 'pre-wrap' }}>{entry.text ?? 'Раздел очищен'}</Typography>
-          <Button onClick={() => set({ value, revision: entry.revision })}>
+          <Button
+            onClick={() => change({ kind: 'passport', section, value, revision: entry.revision })}
+          >
             Сравнил, оставить черновик
           </Button>
         </Alert>
@@ -75,13 +92,13 @@ export function Passport({ data, save }: EditorProps) {
             { kind: 'passport', section, value, revision: entry.revision },
             undefined,
             undefined,
-            () => set(undefined),
+            () => change(undefined),
           )
         }
       >
         Сохранить
       </Button>
-      {draft && <Button onClick={() => set(undefined)}>Отмена</Button>}
+      {draft && <Button onClick={() => change(undefined)}>Отмена</Button>}
       {entry.text && !draft && (
         <Button
           color="error"

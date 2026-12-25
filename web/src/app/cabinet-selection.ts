@@ -129,7 +129,9 @@ export function useDirectoryPosition(
     const original = links.find((link) => link.dataset.user === saved.user);
     if (!cached && notice.current && saved.index >= 0 && !original)
       notice.current.textContent = 'Список обновился. Участника больше нет на этой странице.';
-    if (document.activeElement !== document.body) return;
+    // При возврате из другого раздела навигация уже поставила фокус на заголовок.
+    const sectionTitle = table.closest('.page-body')?.querySelector('.section-heading h1');
+    if (document.activeElement !== document.body && document.activeElement !== sectionTitle) return;
     const nearest = links[Math.min(saved.index, links.length - 1)];
     const heading = table.closest('section')?.querySelector<HTMLElement>('h3');
     (original ?? nearest ?? heading)?.focus({ preventScroll: true });

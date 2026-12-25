@@ -7,15 +7,17 @@ export function CabinetErrorPage({
   section,
   retry,
   children,
+  preserveFocus = false,
 }: {
   section: string;
   retry: () => void;
   children?: ReactNode;
+  preserveFocus?: boolean;
 }) {
   const heading = useRef<HTMLHeadingElement>(null);
   useLayoutEffect(() => {
-    heading.current?.focus();
-  }, [section]);
+    if (!preserveFocus || document.activeElement === document.body) heading.current?.focus();
+  }, [section, preserveFocus]);
   return (
     <Paper component="section" variant="outlined" className="content-card cabinet-error">
       <Typography component="h2" variant="h5" ref={heading} tabIndex={-1}>

@@ -1,9 +1,20 @@
+import { actions, publicationLabel, type ControlReceipt } from './control-receipts';
 import { Alert, Button, Dialog, DialogActions, DialogTitle, DialogContent } from '@mui/material';
 import { SectionAction } from '../../app/CabinetNavigation';
 import { RefreshButton } from '../../shared/ui/RefreshButton';
 import { useOverlayBack } from '../../shared/useOverlayBack';
 import type { useControlCommand } from './useControlCommand';
 export type Command = ReturnType<typeof useControlCommand>;
+function receiptStatus(row: ControlReceipt, command: Command) {
+  if (row.publication) {
+    const label = publicationLabel(row.publication);
+    if (command.sending === row.requestId) return 'Проверяем публикацию ' + label + '…';
+    return 'Публикация ' + label + ' не подтверждена.';
+  }
+  return row.kind
+    ? actions[row.kind] + ' · результат не подтверждён.'
+    : 'Результат не подтверждён.';
+}
 export function CommandFeedback({
   title,
   command,
@@ -15,6 +26,7 @@ export function CommandFeedback({
   retry: () => void;
   refreshLabel: string;
 }) {
+  const pending = command.receipts.find((row) => row.requestId === command.notice?.requestId);
   useOverlayBack(!!command.prompt, () => command.confirm(false));
   return (
     <>
@@ -23,6 +35,7 @@ export function CommandFeedback({
         aria-describedby="control-question"
         open={!!command.prompt}
         onClose={() => command.confirm(false)}
+        slotProps={{ transition: { onExited: command.restoreFocus } }}
         aria-labelledby="confirm-control"
         fullWidth
         maxWidth="xs"
@@ -63,7 +76,7 @@ export function CommandFeedback({
       <SectionAction>
         <RefreshButton label={refreshLabel} onClick={retry} />
       </SectionAction>
-      {command.notice && (
+      {command.notice && !pending && (
         <Alert
           role="status"
           sx={{
@@ -77,13 +90,34 @@ export function CommandFeedback({
           {command.notice.text}
         </Alert>
       )}
-      {command.pending && !command.busy && (
-        <Alert severity="info">
-          {command.notice ? 'Есть неподтверждённый запрос.' : 'Результат не подтверждён.'}
-          <Button onClick={command.check}>Сверить результат</Button>
-          {command.notice && <Button onClick={command.dismiss}>Свернуть</Button>}
-        </Alert>
-      )}
+      {command.receipts
+        .filter(
+          (row) =>
+            row.kind !== 'cancelReminder' &&
+            (row.requestId !== command.sending || (row.publication && command.checking)),
+        )
+        .map((row) => (
+          <Alert
+            key={row.requestId}
+            role="status"
+            severity={pending === row ? 'warning' : 'info'}
+            slotProps={{
+              message: { sx: { overflow: 'visible', minWidth: 0, overflowWrap: 'anywhere' } },
+            }}
+          >
+            {receiptStatus(row, command)}
+            {!row.publication && command.receipts.length > 1 && ' · ' + row.requestId.slice(-6)}
+            {pending === row && <div>{command.notice?.text}</div>}
+            <div style={{ marginTop: 6 }}>
+              <Button disabled={command.busy} onClick={() => command.check(row)}>
+                {row.publication
+                  ? 'Сверить публикацию ' + publicationLabel(row.publication)
+                  : 'Сверить результат'}
+              </Button>
+              {pending === row && <Button onClick={command.dismiss}>Свернуть</Button>}
+            </div>
+          </Alert>
+        ))}
     </>
   );
 }

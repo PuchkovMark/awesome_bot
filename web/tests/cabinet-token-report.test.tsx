@@ -1,4 +1,6 @@
 // @vitest-environment jsdom
+import { LiveChanges } from '../src/shared/live/LiveChanges';
+import { overviewReply } from './overview-fixture';
 import { act } from 'react';
 import { createRoot } from 'react-dom/client';
 import { afterEach, beforeEach, expect, test, vi } from 'vitest';
@@ -218,5 +220,166 @@ test('смена периода сохраняет таблицу, поздни�
   } finally {
     act(() => root.unmount());
     host.remove();
+  }
+});
+
+test.each(['owner', 'local'] as const)(
+  'повтор отчёта, задержка ответа и новая отметка данных · %s',
+  async (view) => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    const host = document.body.appendChild(document.createElement('div'));
+    const root = createRoot(host);
+    const response = (period: 'today' | 'week' | 'month') => {
+      const result = overviewReply({
+        operation: 'local_report',
+        ...target,
+        section: 'activity',
+        period,
+      });
+      if (!('report' in result) || !result.report.total) throw Error('Ожидался отчёт');
+      if (view === 'local') return Response.json(result);
+      const token = { ...amounts, input: '210' };
+      Object.assign(result.report.total, {
+        tokens: token,
+        background: token,
+        initiative: token,
+        initiativeDelivered: '1',
+      });
+      Object.assign(result.report.total.main, { tokens: token });
+      Object.assign(result.report.total.subagents, { tokens: token });
+      for (const point of result.report.points)
+        Object.assign(point, { tokens: '42', incomplete: false });
+      return Response.json({ ...result.report, split });
+    };
+    const week = Promise.withResolvers<Response>();
+    const fail = () => new Response(null, { status: 503 });
+    let count = 0;
+    const client = createCabinetClient(
+      new URL(location.href),
+      vi.fn(),
+      vi.fn(),
+      async (_, init) => {
+        const q = JSON.parse(String(init?.body));
+        if (q.period !== 'week') return response(q.period);
+        count++;
+        if (count === 1) return fail();
+        return count === 2 ? week.promise : response('week');
+      },
+    );
+    const show = (period: 'today' | 'week' | 'month', stamp = '1') =>
+      act(async () => {
+        root.render(
+          <LiveChanges.Provider value={{ reports: stamp }}>
+            <ChatReports
+              chat={target}
+              client={client}
+              view={view}
+              kind="activity"
+              period={period}
+              setPeriod={vi.fn()}
+            />
+          </LiveChanges.Provider>,
+        );
+      });
+    const button = (label: string) =>
+      [...host.querySelectorAll('button')].find((b) => b.textContent === label)!;
+    try {
+      await show('today');
+      const select = host.querySelector('select')!;
+      act(() => {
+        select.value = 'quota';
+        select.dispatchEvent(new Event('change', { bubbles: true }));
+      });
+      const kept = ['.periods', 'figure', 'table', '.summary-grid', 'select'].map((s) =>
+        host.querySelector(s),
+      );
+      const busy = () => host.querySelector('.report-body')?.getAttribute('aria-busy');
+      await show('week');
+      const retry = button('Повторить');
+      await act(async () => {
+        retry.focus();
+        retry.click();
+      });
+      expect(busy()).toBe('true');
+      expect(host.textContent).toContain('Загружаем отчёт за неделю…');
+      expect(host.textContent).not.toContain('Произошла ошибка');
+      expect(host.querySelector('.report-values')?.hasAttribute('inert')).toBe(true);
+      await act(() => vi.advanceTimersByTimeAsync(1600));
+      await act(async () => retry.click());
+      expect(count).toBe(2);
+      if (view === 'owner') {
+        await show('week', '2');
+        await show('week', '3');
+        await act(async () => button('Месяц').focus());
+      }
+      await act(async () => week.resolve(response('week')));
+      expect(count).toBe(view === 'owner' ? 3 : 2);
+      expect(busy()).toBe('false');
+      expect(document.activeElement).toBe(button(view === 'owner' ? 'Месяц' : 'Неделя'));
+      expect(select.value).toBe('quota');
+      expect(kept.map((el) => el?.isConnected)).toEqual([true, true, true, true, true]);
+      expect(host.querySelector('.report-values')?.hasAttribute('inert')).toBe(false);
+    } finally {
+      act(() => root.unmount());
+      host.remove();
+      vi.useRealTimers();
+    }
+  },
+);
+
+test('повтор во время автоматического чтения не добавляет запрос, после второго сбоя можно сменить период', async () => {
+  vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+  const host = document.body.appendChild(document.createElement('div'));
+  const root = createRoot(host);
+  const automatic = Promise.withResolvers<Response>(),
+    manual = Promise.withResolvers<Response>();
+  const failure = () => new Response(null, { status: 503 });
+  let weeks = 0;
+  const client = createCabinetClient(new URL(location.href), vi.fn(), vi.fn(), async (_, init) => {
+    const query: CabinetQuery = JSON.parse(String(init?.body));
+    if (query.operation === 'local_report' && query.period === 'week') {
+      weeks++;
+      if (weeks === 1) return failure();
+      return weeks === 2 ? automatic.promise : manual.promise;
+    }
+    return Response.json(overviewReply(query));
+  });
+  const show = (period: 'week' | 'month') =>
+    act(async () =>
+      root.render(
+        <ChatReports
+          chat={target}
+          client={client}
+          view="local"
+          kind="activity"
+          period={period}
+          setPeriod={vi.fn()}
+        />,
+      ),
+    );
+  const retry = () =>
+    act(async () => host.querySelector<HTMLButtonElement>('.cabinet-error button')!.click());
+  try {
+    await show('week');
+    await act(() => vi.advanceTimersByTimeAsync(1100));
+    expect(weeks).toBe(2);
+    await retry();
+    expect(host.textContent).toContain('Загружаем отчёт за неделю');
+    await act(async () => automatic.resolve(failure()));
+    expect(weeks).toBe(2);
+    expect(host.textContent).toContain('Повторить');
+    await retry();
+    expect(weeks).toBe(3);
+    await show('month');
+    const table = host.querySelector('table')!;
+    expect(table).not.toBeNull();
+    await act(async () => manual.resolve(failure()));
+    expect(table.isConnected).toBe(true);
+    expect(host.querySelector('.periods [aria-pressed=true]')?.textContent).toBe('Месяц');
+    expect(host.textContent).not.toContain('Произошла ошибка');
+  } finally {
+    act(() => root.unmount());
+    host.remove();
+    vi.useRealTimers();
   }
 });

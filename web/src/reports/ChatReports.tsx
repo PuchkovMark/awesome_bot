@@ -11,7 +11,7 @@ import TextField from '@mui/material/TextField';
 import { PeriodButtons } from './ReportControls';
 import { useLiveRead } from '../shared/live/useLiveRead';
 import { useLiveStamp } from '../shared/live/LiveChanges';
-import { useLayoutEffect, useEffectEvent, useState, type ComponentProps } from 'react';
+import { useLayoutEffect, useEffectEvent, useRef, useState, type ComponentProps } from 'react';
 import type { CabinetTarget } from '../../../src/contracts/cabinet-bot';
 import {
   cabinetReportSection,
@@ -64,6 +64,8 @@ function ReportCoverage({ result }: { result: CabinetSectionResult }) {
   }
   return <CoverageNotice sources={sources} missingTokens={missingTokens} />;
 }
+const loadingPeriod = { today: 'за сегодня', week: 'за неделю', month: 'за месяц', year: 'за год' };
+
 export function ChatReports({
   chat,
   client,
@@ -84,6 +86,25 @@ export function ChatReports({
   const [metric, setMetric] = useChoice('metric', 'requests');
   const [destination, setDestination] = useChoice('destination', null);
   const { read, retry } = useBotReport(client, chat, view, kind, period);
+  const report = useRef<HTMLElement>(null);
+  const returnTo = useRef<CabinetPeriod>(undefined);
+  const loading = 'Загружаем отчёт ' + loadingPeriod[period] + '…';
+  function repeat() {
+    if (report.current?.contains(document.activeElement)) returnTo.current = period;
+    retry();
+  }
+  useLayoutEffect(() => {
+    if (returnTo.current !== period || (read?.error && !read.refreshing)) {
+      returnTo.current = undefined;
+      return;
+    }
+    if (!read?.data || read.refreshing) return;
+    if (document.activeElement === document.body)
+      report.current
+        ?.querySelector<HTMLElement>('.periods [aria-pressed="true"]')
+        ?.focus({ preventScroll: true });
+    returnTo.current = undefined;
+  }, [period, read?.data, read?.error, read?.refreshing]);
   const state = read?.data ?? read?.previous;
   const pending = !read?.data && !read?.error;
   const denied =
@@ -101,6 +122,7 @@ export function ChatReports({
     <Paper
       component="section"
       variant="outlined"
+      ref={report}
       className="reports content-card"
       aria-label={kind === 'tokens' ? 'Расход токенов' : 'Активность беседы'}
     >
@@ -143,15 +165,16 @@ export function ChatReports({
         ) : !read?.data && read?.error ? (
           <CabinetErrorPage
             section={kind === 'tokens' ? 'отчёт о расходе токенов' : 'отчёт об активности'}
-            retry={retry}
+            retry={repeat}
+            preserveFocus
           />
         ) : pending && state ? (
           <span role="status" className="report-wait">
-            Загружаем отчёт…
+            {loading}
           </span>
         ) : pending ? (
           <div role="status" className="report-loading">
-            Загружаем отчёт…
+            {loading}
             <Skeleton variant="text" width="55%" animation={false} />
             <Skeleton variant="rounded" height={180} animation={false} />
             <Skeleton variant="rounded" height={140} animation={false} />
@@ -174,7 +197,9 @@ export function ChatReports({
                 read={read}
                 section={kind === 'tokens' ? 'отчёт о расходе токенов' : 'отчёт об активности'}
               />
-              {read?.error && read.data && <Button onClick={retry}>Повторить</Button>}
+              {read?.error && read.data && !read.refreshing && (
+                <Button onClick={repeat}>Повторить</Button>
+              )}
               <ReportCoverage result={state} />
               <p>
                 {utc(state.report.from, { day: 'numeric', month: 'long', year: 'numeric' })} —{' '}
@@ -234,7 +259,7 @@ export function useBotReport(
   const scope = ['report', view, chat.chatId, chat.generation, kind].join('/');
   const read = useLiveRead(
     scope + '/' + period,
-    stamp === undefined ? undefined : stamp + '/' + retry,
+    stamp,
     async (_, signal) => {
       const target = { chatId: chat.chatId, generation: chat.generation, period };
       if (view === 'local')
@@ -245,6 +270,13 @@ export function useBotReport(
       );
     },
     scope,
+    true,
+    retry,
   );
-  return { read, retry: () => setRetry((v) => v + 1) };
+  return {
+    read,
+    retry: () => {
+      if (stamp !== undefined) setRetry((v) => v + 1);
+    },
+  };
 }

@@ -1,4 +1,17 @@
 import { test, expect } from 'vitest';
+import { dirname, join } from 'node:path';
+import { randomUUID } from 'node:crypto';
+import { issueSession } from '../backend/src/session';
+import { cabinetBotClient } from '../backend/src/cabinet-bot';
+import { cabinetOperations, startCabinetSocket } from '../src/app/cabinet-bot';
+import { commandExecution } from '../src/app/cabinet-command-execution';
+import { addRestriction, restrictions } from '../src/storage/chat-restrictions';
+import { lifecycleBackend } from '../src/storage/lifecycle-store';
+import { admin, alice, group, profileFixture, twin } from './helpers/profile-fact-fixture';
+import { contextCapabilities } from './helpers/context';
+import { webFixture } from './helpers/web-cabinet';
+import type { ControlAction } from '../src/contracts/cabinet-controls';
+import type { CabinetQuery } from '../src/contracts/cabinet-bot';
 import { controlFixture } from './helpers/cabinet-controls';
 import { createChatQueue } from '../src/core/chat-queue/service';
 import { validOutcome, validControls } from '../src/contracts/cabinet-controls';
@@ -112,5 +125,170 @@ test('у сверки есть цель без текста, старая фор
     expect(f.db.prepare('SELECT count(*) FROM group_reminders').pluck().get()).toBe(1);
   } finally {
     await f.storage.close();
+  }
+});
+
+test('сверка одного запроса не меняет другой, отзыв до подтверждения запрещает запись', async () => {
+  const f = await controlFixture();
+  try {
+    const base = {
+      ...f.target,
+      expected: (await f.read()).token,
+      action: { kind: 'mode', mode: 'silent' },
+    } as const;
+    const prepare = async (requestId: string) => {
+      const result = await f.call(
+        f.actor,
+        { ...base, operation: 'local_prepare', requestId, ticket: null },
+        f.session,
+      );
+      if (!result.ok || !validOutcome(result.value) || !result.value.proof) throw Error('prepare');
+      return { ...base, operation: 'local_change', requestId, ticket: result.value.proof } as const;
+    };
+    const a = await prepare('a'.repeat(32)),
+      b = await prepare('b'.repeat(32));
+    f.db
+      .prepare(
+        "UPDATE cabinet_control_requests SET outcome='unknown',ticket=NULL WHERE request_id=?",
+      )
+      .run(a.requestId);
+    expect(
+      await f.call(
+        f.actor,
+        { operation: 'local_receipt', ...f.target, requestId: a.requestId },
+        f.session,
+      ),
+    ).toMatchObject({ value: { result: 'unknown' } });
+    f.db.prepare('DELETE FROM bot_admin_grants WHERE user_id=?').run(f.actor);
+    expect(await f.call(f.actor, b, f.session)).toMatchObject({ ok: false, error: 'forbidden' });
+    expect((await f.controls('owner').read()).mode).toBe('normal');
+  } finally {
+    await f.storage.close();
+  }
+});
+
+test('после потери ответа, повторного открытия обеих БД и сокета опрос не уходит дважды, снят только выбранный мут', async () => {
+  const f = await profileFixture();
+  const socket = join(dirname(f.path), 'commands.sock');
+  const targets: string[] = [];
+  const start = () =>
+    startCabinetSocket(
+      socket,
+      cabinetOperations({
+        storage: f.storage,
+        authorization: f.auth,
+        ownerId: 'vk:17',
+        group: (id) => id === group,
+        execution: commandExecution(f.storage, () => true),
+        responseLimit: 5,
+        adapter: {
+          planAuthor: 'vk:-42',
+          actions: {
+            async perform(scope, action, allow) {
+              if (action.kind !== 'publish' || !(await allow())) return { status: 'rejected' };
+              targets.push(scope.chatId);
+              throw Error('Имитатор принял публикацию, ответ потерян');
+            },
+          },
+          capabilities: async ({ chatId }) => {
+            const caps = contextCapabilities(chatId);
+            return { ...caps, support: { ...caps.support, edit: 'supported' } };
+          },
+        },
+      }),
+    );
+  const web = await webFixture({ cabinet: cabinetBotClient(socket) });
+  let stop: (() => Promise<void>) | undefined;
+  try {
+    const scope = await f.chat();
+    const now = Date.now();
+    await f.storage.authorization.transaction(scope, (tx) =>
+      tx.grant({ userId: admin, basis: 'explicit', grantedAt: now, grantedBy: 'vk:17' }),
+    );
+    const revision = lifecycleBackend(f.storage).transaction(scope, (db) => {
+      addRestriction(db, scope, alice, 'mute', now, null, null);
+      return addRestriction(db, scope, twin, 'mute', now, null, null);
+    });
+    if (!revision) throw Error('Нет мута');
+    const token = issueSession(admin, 'mini', now);
+    const other = issueSession(admin, 'mini', now);
+    web.store.finishMini('session-one', now + 60000, token.record);
+    web.store.finishMini('session-two', now + 60000, other.record);
+    const room = { chatId: group, generation: scope.generation } as const;
+    const call = (query: CabinetQuery, auth = token) =>
+      fetch(web.base + '/api/cabinet', {
+        method: 'POST',
+        headers: {
+          origin: web.config.origin,
+          authorization: 'Bearer ' + auth.token,
+          'content-type': 'application/json',
+        },
+        body: JSON.stringify(query),
+      });
+    const read = async (query: CabinetQuery, auth = token) => {
+      const reply = await call(query, auth);
+      expect(reply.status, query.operation).toBe(200);
+      const value: unknown = await reply.json();
+      return value;
+    };
+    const send = async (action: ControlAction) => {
+      const data = await read({ ...room, operation: 'local_controls' });
+      if (!validControls(data)) throw Error('Нет настроек');
+      const base = {
+        ...room,
+        expected: data.token,
+        requestId: randomUUID(),
+        action,
+        withResult: true,
+      } as const;
+      const prep = await read({ ...base, operation: 'local_prepare', ticket: null });
+      if (!validOutcome(prep) || !prep.proof) throw Error('Нет подтверждения');
+      const change = { ...base, operation: 'local_change', ticket: prep.proof } as const;
+      return {
+        result: await read(change),
+        change,
+        receipt: {
+          ...room,
+          operation: 'local_receipt',
+          requestId: base.requestId,
+          withResult: true,
+        } as const,
+      };
+    };
+    stop = await start();
+    const poll = await send({
+      kind: 'poll',
+      title: 'Когда?',
+      options: ['Сейчас', 'Позже'],
+      at: null,
+      publicVote: true,
+    });
+    expect(poll.result).toMatchObject({ result: 'unknown' });
+    expect(await read(poll.receipt)).toEqual(poll.result);
+    const lift = await send({ kind: 'lift', revision, user: twin });
+    expect(lift.result).toMatchObject({ result: 'done' });
+    await stop();
+    stop = undefined;
+    expect((await call(poll.receipt)).status).toBe(503);
+    await f.reopen();
+    await web.restart();
+    stop = await start();
+    expect(await read(poll.receipt)).toEqual(poll.result);
+    expect(await read(poll.receipt, other)).toMatchObject({ result: 'invalid' });
+    expect(await read(poll.change)).toEqual(poll.result);
+    expect(await read(lift.receipt)).toEqual(lift.result);
+    expect(targets).toEqual([group]);
+    const current = lifecycleBackend(f.storage).current(group);
+    expect(
+      lifecycleBackend(f.storage).transaction(current, (db) =>
+        restrictions(db, current, Date.now()).map((r) => r.user),
+      ),
+    ).toEqual([alice]);
+    await f.storage.authorization.transaction(current, (tx) => tx.remove(admin, false));
+    expect((await call(poll.receipt)).status).toBe(403);
+  } finally {
+    await web.close();
+    await stop?.();
+    await f.close();
   }
 });

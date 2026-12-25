@@ -283,6 +283,7 @@ export function CabinetNavigation({
       {group && (
         <div className="nav-chat" title={title}>
           {title}
+          {mobile && <small>{place.role}</small>}
         </div>
       )}
       {group &&

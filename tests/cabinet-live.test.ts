@@ -1,3 +1,5 @@
+import { storageFixture } from './helpers/storage-fixture';
+import { controlFixture } from './helpers/cabinet-controls';
 import { dirname, join } from 'node:path';
 import { validRefresh } from '../src/contracts/cabinet-refresh';
 import { expect, test } from 'vitest';
@@ -268,5 +270,115 @@ test('уход со вкладки отменяет ожидание через 
     await stop?.();
     await web.close();
     await f.close();
+  }
+});
+
+test('обзор и работа Пенька используют одну отметку отчёта, старый обзор сохраняет форму', async () => {
+  const f = await controlFixture();
+  try {
+    const other = scopeFor(f.storage, 'vk:2000000002');
+    await f.storage.chats.create(other, { enabled: true, responseMode: 'normal', createdAt: 1 });
+    const read = async (
+      topic: 'overview' | 'overview_reports' | 'activity',
+      view: 'local' | 'owner' = 'local',
+    ) => {
+      const result = await f.call(view === 'local' ? f.actor : f.owner, {
+        operation: 'watch',
+        ...f.target,
+        view,
+        topic,
+      });
+      if (!result.ok || !validRefresh(topic, result.value)) throw Error('snapshot');
+      return result.value.changes;
+    };
+    const old = await read('overview'),
+      before = await read('overview_reports');
+    expect(old).not.toHaveProperty('reports');
+    const update = f.db.prepare(
+      'UPDATE cabinet_live_versions SET reports=reports+1 WHERE chat_id=?',
+    );
+    update.run(other.chatId);
+    expect(() =>
+      f.db.transaction(() => {
+        update.run(f.target.chatId);
+        throw Error('откат');
+      })(),
+    ).toThrow('откат');
+    expect(await read('overview_reports')).toEqual(before);
+    update.run(f.target.chatId);
+    const after = await read('overview_reports');
+    expect(after.reports).not.toBe(before.reports);
+    expect(after).toEqual({ ...before, reports: (await read('activity')).reports });
+    expect((await read('overview_reports', 'owner')).reports).toBe(after.reports);
+    expect(await read('overview')).toEqual(old);
+  } finally {
+    await f.storage.close();
+  }
+});
+
+test('подтверждение формы и расписания через сокет учитывает сессию, частичный и полный отзыв', async () => {
+  const f = await controlFixture(),
+    files = storageFixture();
+  const socket = join(files.directory, 'access.sock');
+  const stop = await startCabinetSocket(socket, f.call);
+  const web = await webFixture({ cabinet: cabinetBotClient(socket) });
+  try {
+    const now = Date.now();
+    const first = issueSession(f.actor, 'mini', now),
+      second = issueSession(f.actor, 'mini', now);
+    web.store.finishMini('one', now + 60000, first.record);
+    web.store.finishMini('two', now + 60000, second.record);
+    const other = scopeFor(f.storage, 'vk:2000000002');
+    await f.storage.chats.create(other, { enabled: true, responseMode: 'normal', createdAt: 1 });
+    f.db
+      .prepare(
+        "INSERT INTO bot_admin_grants(chat_id,user_id,basis,granted_at) VALUES(?,?,'explicit',1)",
+      )
+      .run(other.chatId, f.actor);
+    const post = (query: CabinetWatch, session = first) =>
+      fetch(web.base + '/api/cabinet', {
+        method: 'POST',
+        headers: {
+          origin: web.config.origin,
+          'Content-Type': 'application/json',
+          authorization: 'Bearer ' + session.token,
+        },
+        body: JSON.stringify(query),
+      });
+    const mine = { operation: 'watch', view: 'local', topic: 'mine', guard: true } as const;
+    const rights = { ...mine, ...f.target, topic: 'access' } as const;
+    const read = async (query: CabinetWatch, session = first) => {
+      const res = await post(query, session);
+      const body: unknown = await res.json();
+      if (!validRefresh(query.topic!, body, true))
+        throw Error('Нет подтверждения прав ' + res.status);
+      return body;
+    };
+    expect(cabinetQuery({ ...rights, cursor: 'c'.repeat(43) })).toBeUndefined();
+    const before = await read(mine),
+      form = await read(rights);
+    expect(Object.keys(before.changes)).toEqual(['settings']);
+    expect((await read(rights, second)).guard).not.toEqual(form.guard);
+    const legacy = await (
+      await post({ ...f.target, operation: 'watch', topic: 'access', view: 'local' })
+    ).json();
+    expect(validRefresh('access', legacy)).toBe(true);
+    expect(validRefresh('access', legacy, true)).toBe(false);
+    const personal = scopeFor(f.storage, f.actor);
+    await f.storage.chats.create(personal, { enabled: true, responseMode: 'normal', createdAt: 1 });
+    const privateOn = await read(mine);
+    expect(privateOn.changes.settings).not.toBe(before.changes.settings);
+    f.db.prepare('UPDATE chats SET enabled=0 WHERE chat_id=?').run(f.actor);
+    expect((await read(mine)).changes.settings).toBe(before.changes.settings);
+    f.db.prepare('DELETE FROM bot_admin_grants WHERE chat_id=?').run(f.target.chatId);
+    expect((await post(rights)).status).toBe(403);
+    expect((await read(mine)).changes.settings).not.toBe(before.changes.settings);
+    f.db.prepare('DELETE FROM bot_admin_grants WHERE chat_id=?').run(other.chatId);
+    expect((await post(mine)).status).toBe(403);
+  } finally {
+    await web.close();
+    await stop();
+    await f.storage.close();
+    files.cleanup();
   }
 });

@@ -39,7 +39,7 @@ function shape(query: CabinetQuery, v: Record<string, unknown>) {
     case 'panel_metrics':
       return validPanel(query, v);
     case 'watch':
-      if (query.topic) return validRefresh(query.topic, v);
+      if (query.topic) return validRefresh(query.topic, v, query.guard);
       return typeof v.cursor === 'string' && object(v.changes);
     case 'member_check':
     case 'member_stats':

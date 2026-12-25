@@ -1,4 +1,7 @@
 import './chat-overview.css';
+import { LiveChanges } from '../shared/live/LiveChanges';
+import { RefreshButton } from '../shared/ui/RefreshButton';
+import { SectionAction } from '../app/CabinetNavigation';
 import {
   memo,
   useContext,
@@ -191,6 +194,7 @@ function useSameDay(
 export function ChatOverview(props: SectionProps) {
   const { client, view, chat, denied } = props;
   const selection = useContext(CabinetSelection);
+  const refresh = useContext(LiveChanges)?.refreshOverview;
   const [period, change] = useChoice('overview', 'today');
   const query = useMemo(
     () =>
@@ -237,6 +241,11 @@ export function ChatOverview(props: SectionProps) {
   }
   return (
     <div className="chat-overview">
+      {refresh && (
+        <SectionAction>
+          <RefreshButton label="Обновить показатели" onClick={refresh} />
+        </SectionAction>
+      )}
       <section aria-label="Показатели за период" aria-busy={pending}>
         <div className="overview-toolbar">
           <PeriodButtons label="Период обзора" period={period} change={change} />

@@ -1,0 +1,827 @@
+{
+  "environment": {
+    "revision": "a6cec9a6",
+    "date": "2026-12-25",
+    "browser": "Chrome 159.0.8154.112",
+    "mode": "Изолированные данные. Запись опроса имитирована.",
+    "overviewOrder": [
+      "Сообщения людей",
+      "Обращения к боту",
+      "Доставлено",
+      "Отказ по квоте",
+      "Участники",
+      "Заполнили",
+      "Без анкеты",
+      "Нет данных"
+    ],
+    "groupSize": 120,
+    "history": {
+      "sqlite": "3.54.1",
+      "messages": 24000,
+      "attempts": 12000,
+      "period": "year",
+      "limit": 10
+    }
+  },
+  "baseline": {
+    "overview": {
+      "before": [
+        "312",
+        "24",
+        "23",
+        "1",
+        "120",
+        "74",
+        "45",
+        "1"
+      ],
+      "after": [
+        "313",
+        "24",
+        "23",
+        "1",
+        "120",
+        "74",
+        "45",
+        "1"
+      ],
+      "reads": [
+        "members/activity",
+        "members/messages"
+      ],
+      "label": "Показатели обновляются автоматически",
+      "ambientWatch": 3,
+      "metric": "quota",
+      "detail": [
+        "25",
+        "0",
+        "0",
+        "0 мс",
+        "2,1 с",
+        "2"
+      ],
+      "returned": [
+        "313",
+        "25",
+        "23",
+        "2",
+        "120",
+        "74",
+        "45",
+        "1"
+      ],
+      "errors": [],
+      "writes": []
+    },
+    "overviewOwner": {
+      "before": [
+        "312",
+        "24",
+        "23",
+        "1",
+        "120",
+        "74",
+        "45",
+        "1"
+      ],
+      "after": [
+        "313",
+        "24",
+        "23",
+        "1",
+        "120",
+        "74",
+        "45",
+        "1"
+      ],
+      "reads": [
+        "members/activity",
+        "members/messages"
+      ],
+      "label": "Показатели обновляются автоматически",
+      "ambientWatch": 2,
+      "metric": "quota",
+      "detail": [
+        "25",
+        "0",
+        "0",
+        "0 мс",
+        "2,1 с",
+        "2"
+      ],
+      "returned": [
+        "313",
+        "25",
+        "23",
+        "2",
+        "120",
+        "74",
+        "45",
+        "1"
+      ],
+      "errors": [],
+      "writes": []
+    },
+    "poll": {
+      "duplicateRejected": true,
+      "focus": "Отмена",
+      "closeDisabled": true,
+      "liftDisabled": true,
+      "searchDisabled": true,
+      "freshDisabled": true,
+      "afterReload": true,
+      "requestIds": 1,
+      "commands": [
+        "local_prepare",
+        "local_change",
+        "local_receipt"
+      ],
+      "errors": [],
+      "writes": [
+        "poll"
+      ]
+    },
+    "access": {
+      "initial": 1,
+      "elapsedMs": 17704,
+      "subsequent": 0,
+      "visible": true,
+      "enabled": true,
+      "reads": [],
+      "pageVisible": "visible",
+      "revoked": true,
+      "errors": [],
+      "writes": []
+    },
+    "focus": {
+      "selected": {
+        "y": 0,
+        "top": 1236,
+        "height": 844,
+        "focus": "Анна Орлова · vk:1003Пе"
+      },
+      "tab": {
+        "y": 672,
+        "top": 636,
+        "height": 844,
+        "focus": "Участник 3 · vk:1500Пен"
+      },
+      "actionY": 45,
+      "errors": [],
+      "writes": []
+    },
+    "choice": {
+      "chosen": {
+        "scrollY": 0,
+        "focus": "Анна Орлова · vk:1003Пенё",
+        "top": 1236,
+        "visible": true
+      },
+      "forward": {
+        "scrollY": 0,
+        "focus": "\n    Озёрный клубАдминист",
+        "top": 0,
+        "visible": true
+      },
+      "back": {
+        "scrollY": 536,
+        "focus": "Анна Орлова · vk:1003Пенё",
+        "top": 700,
+        "visible": true
+      },
+      "grantY": 181,
+      "listBack": 2,
+      "errors": [],
+      "writes": []
+    },
+    "back": {
+      "filtered": "Строк на странице\n\n10\n25\n50\n\n1–10 из 45",
+      "secondPage": "Строк на странице\n\n10\n25\n50\n\n11–20 из 45",
+      "wrongMute": 0,
+      "pending": {
+        "focus": "BUTTON",
+        "name": "vk:1000",
+        "notice": "",
+        "links": 1
+      },
+      "restored": {
+        "focus": "BODY",
+        "notice": "",
+        "filter": "Без анкеты 44",
+        "period": "Месяц",
+        "query": "Орлова",
+        "totals": [
+          "120",
+          "75",
+          "44",
+          "1"
+        ]
+      },
+      "trace": [
+        {
+          "kind": "BUTTON",
+          "name": "vk:1000"
+        }
+      ],
+      "errors": [],
+      "writes": []
+    },
+    "button": {
+      "filtered": "Строк на странице\n\n10\n25\n50\n\n1–10 из 45",
+      "secondPage": "Строк на странице\n\n10\n25\n50\n\n11–20 из 45",
+      "wrongMute": 0,
+      "pending": {
+        "focus": "BUTTON",
+        "name": "vk:1000",
+        "notice": "",
+        "links": 1
+      },
+      "restored": {
+        "focus": "BODY",
+        "notice": "",
+        "filter": "Без анкеты 44",
+        "period": "Месяц",
+        "query": "Орлова",
+        "totals": [
+          "120",
+          "75",
+          "44",
+          "1"
+        ]
+      },
+      "trace": [
+        {
+          "kind": "BUTTON",
+          "name": "К участникам"
+        },
+        {
+          "kind": "BUTTON",
+          "name": "vk:1000"
+        }
+      ],
+      "errors": [],
+      "writes": []
+    },
+    "intermediate": {
+      "measures": [
+        {
+          "width": 1366,
+          "titleWidth": 483,
+          "titleNeed": 483,
+          "roleWidth": 483,
+          "roleNeed": 483,
+          "area": 1100,
+          "page": 1366
+        },
+        {
+          "width": 1024,
+          "titleWidth": 162,
+          "titleNeed": 162,
+          "roleWidth": 162,
+          "roleNeed": 162,
+          "area": 758,
+          "page": 1024
+        },
+        {
+          "width": 970,
+          "titleWidth": 111,
+          "titleNeed": 120,
+          "roleWidth": 111,
+          "roleNeed": 114,
+          "area": 704,
+          "page": 970
+        },
+        {
+          "width": 912,
+          "titleWidth": 56,
+          "titleNeed": 120,
+          "roleWidth": 56,
+          "roleNeed": 114,
+          "area": 646,
+          "page": 912
+        },
+        {
+          "width": 900,
+          "titleWidth": 45,
+          "titleNeed": 120,
+          "roleWidth": 45,
+          "roleNeed": 114,
+          "area": 634,
+          "page": 900
+        },
+        {
+          "width": 899,
+          "titleWidth": 298,
+          "titleNeed": 298,
+          "roleWidth": 298,
+          "roleNeed": 298,
+          "area": 899,
+          "page": 899
+        },
+        {
+          "width": 768,
+          "titleWidth": 167,
+          "titleNeed": 167,
+          "roleWidth": 167,
+          "roleNeed": 167,
+          "area": 768,
+          "page": 768
+        },
+        {
+          "width": 620,
+          "titleWidth": 19,
+          "titleNeed": 120,
+          "roleWidth": 19,
+          "roleNeed": 114,
+          "area": 620,
+          "page": 620
+        },
+        {
+          "width": 601,
+          "titleWidth": 0,
+          "titleNeed": 120,
+          "roleWidth": 0,
+          "roleNeed": 114,
+          "area": 601,
+          "page": 601
+        },
+        {
+          "width": 600,
+          "titleWidth": 472,
+          "titleNeed": 472,
+          "roleWidth": 472,
+          "roleNeed": 472,
+          "area": 600,
+          "page": 600
+        },
+        {
+          "width": 390,
+          "titleWidth": 262,
+          "titleNeed": 262,
+          "roleWidth": 262,
+          "roleNeed": 262,
+          "area": 390,
+          "page": 390
+        }
+      ],
+      "errors": [],
+      "writes": []
+    },
+    "tablet": {
+      "measures": [
+        {
+          "width": 768,
+          "titleWidth": 55,
+          "titleNeed": 943,
+          "roleWidth": 55,
+          "roleNeed": 142,
+          "area": 768,
+          "page": 768
+        },
+        {
+          "width": 665,
+          "titleWidth": 0,
+          "titleNeed": 943,
+          "roleWidth": 0,
+          "roleNeed": 142,
+          "area": 665,
+          "page": 665
+        },
+        {
+          "width": 601,
+          "titleWidth": 0,
+          "titleNeed": 943,
+          "roleWidth": 0,
+          "roleNeed": 142,
+          "area": 601,
+          "page": 601
+        },
+        {
+          "width": 600,
+          "titleWidth": 472,
+          "titleNeed": 943,
+          "roleWidth": 472,
+          "roleNeed": 472,
+          "area": 600,
+          "page": 600
+        }
+      ],
+      "errors": [],
+      "writes": []
+    },
+    "reports": {
+      "keyboardStops": 1,
+      "arrow": true,
+      "last": true,
+      "views": [
+        {
+          "connected": [
+            true,
+            true,
+            true,
+            true
+          ],
+          "height": 1534,
+          "busy": "false",
+          "oldHidden": false,
+          "period": "Сегодня",
+          "metric": "quota",
+          "focus": "",
+          "y": 0,
+          "dates": "23 декабря 2026 г. — 23 декабря в 10:30 UTC"
+        },
+        {
+          "connected": [
+            true,
+            true,
+            true,
+            true
+          ],
+          "height": 1534,
+          "busy": "true",
+          "oldHidden": true,
+          "period": "Неделя",
+          "metric": "quota",
+          "focus": "Неделя",
+          "y": 0,
+          "dates": "23 декабря 2026 г. — 23 декабря в 10:30 UTC"
+        },
+        {
+          "connected": [
+            true,
+            true,
+            true,
+            true
+          ],
+          "height": 1534,
+          "busy": "false",
+          "oldHidden": false,
+          "period": "Неделя",
+          "metric": "quota",
+          "focus": "Неделя",
+          "y": 0,
+          "dates": "21 декабря 2026 г. — 23 декабря в 10:30 UTC"
+        },
+        {
+          "connected": [
+            true,
+            true,
+            true,
+            true
+          ],
+          "height": 1534,
+          "busy": "true",
+          "oldHidden": true,
+          "period": "Месяц",
+          "metric": "quota",
+          "focus": "Месяц",
+          "y": 0,
+          "dates": "21 декабря 2026 г. — 23 декабря в 10:30 UTC"
+        },
+        {
+          "connected": [
+            true,
+            true,
+            true,
+            true
+          ],
+          "height": 1534,
+          "busy": "false",
+          "oldHidden": false,
+          "period": "Месяц",
+          "metric": "quota",
+          "focus": "Месяц",
+          "y": 0,
+          "dates": "1 декабря 2026 г. — 23 декабря в 10:30 UTC"
+        },
+        {
+          "connected": [
+            true,
+            true,
+            true,
+            true
+          ],
+          "height": 1534,
+          "busy": "true",
+          "oldHidden": true,
+          "period": "Год",
+          "metric": "quota",
+          "focus": "Год",
+          "y": 0,
+          "dates": "1 декабря 2026 г. — 23 декабря в 10:30 UTC"
+        },
+        {
+          "connected": [
+            true,
+            true,
+            true,
+            true
+          ],
+          "height": 1534,
+          "busy": "false",
+          "oldHidden": false,
+          "period": "Год",
+          "metric": "quota",
+          "focus": "Год",
+          "y": 0,
+          "dates": "1 января 2026 г. — 23 декабря в 10:30 UTC"
+        }
+      ],
+      "late": {
+        "connected": [
+          true,
+          true,
+          true,
+          true
+        ],
+        "height": 1534,
+        "busy": "false",
+        "oldHidden": false,
+        "period": "Неделя",
+        "metric": "quota",
+        "focus": "Неделя",
+        "y": 0,
+        "dates": "21 декабря 2026 г. — 23 декабря в 10:30 UTC"
+      },
+      "retry": {
+        "connected": [
+          true,
+          true,
+          true,
+          true
+        ],
+        "height": 1534,
+        "busy": "false",
+        "oldHidden": false,
+        "period": "Сегодня",
+        "metric": "quota",
+        "focus": "\n    ПенёкМо",
+        "y": 0,
+        "dates": "23 декабря 2026 г. — 23 декабря в 10:30 UTC"
+      },
+      "errors": [],
+      "writes": []
+    },
+    "card": {
+      "before": {
+        "fields": 16,
+        "shown": true,
+        "focus": "BUTTON",
+        "hidden": false,
+        "scroll": 0
+      },
+      "during": {
+        "fields": 16,
+        "shown": false,
+        "focus": "BODY",
+        "hidden": true,
+        "scroll": 0,
+        "check": "Проверяем доступ…"
+      },
+      "after": {
+        "fields": 16,
+        "shown": true,
+        "focus": "BODY",
+        "hidden": false,
+        "scroll": 0
+      },
+      "eventOps": [
+        "member_check",
+        "member_stats"
+      ],
+      "visiblePeriod": "Месяц",
+      "stillDates": "23 дек. 2026 г., 00:00–10:30 UTC",
+      "afterErrorReads": [],
+      "retriedPeriod": "1 дек. 2026 г., 00:00 – 23 дек. 2026 г., 10:30 UTC",
+      "retryOperations": [
+        "member_card"
+      ],
+      "denied": {
+        "fields": 0,
+        "heading": "Мои беседы"
+      },
+      "errors": [],
+      "writes": []
+    },
+    "owner": {
+      "focus": "Отмена",
+      "target": true,
+      "invalid": true,
+      "discardPrompt": "Отбросить несохранённые правки?",
+      "draft": "90000",
+      "privateLinks": [
+        "Подключение",
+        "Лимиты",
+        "Диагностика",
+        "Работа Пенька",
+        "Расход токенов"
+      ],
+      "loggedOut": "Кабинет бесед",
+      "errors": [],
+      "writes": []
+    },
+    "paused": {
+      "found": 1,
+      "reset": true,
+      "errors": [],
+      "writes": []
+    },
+    "entry": {
+      "retry": true,
+      "opened": "Диалоги",
+      "errors": [],
+      "writes": []
+    },
+    "denied": {
+      "groups": 0,
+      "errors": [],
+      "writes": []
+    },
+    "deep": {
+      "role": "Администратор Пенька",
+      "budget": 0,
+      "back": "Участники",
+      "errors": [],
+      "writes": []
+    },
+    "forms": {
+      "focus": "Оставить напоминание",
+      "named": true,
+      "personal": true,
+      "leave": "Отбросить несохранённые правки?",
+      "draft": "Беречь тишину",
+      "conflict": true,
+      "sections": [
+        "pins",
+        "welcome",
+        "behavior",
+        "memory",
+        "conversation"
+      ],
+      "errors": [],
+      "writes": []
+    },
+    "motion": {
+      "before": {
+        "value": "312",
+        "running": 0,
+        "live": true,
+        "focus": true
+      },
+      "updated": {
+        "value": "313",
+        "running": 1,
+        "live": true,
+        "focus": true
+      },
+      "interrupted": {
+        "value": "314",
+        "running": 2,
+        "live": true,
+        "focus": true
+      },
+      "after": {
+        "value": "314",
+        "running": 0,
+        "live": true,
+        "focus": true
+      },
+      "errors": [],
+      "writes": []
+    },
+    "reduced": {
+      "before": {
+        "value": "312",
+        "running": 0,
+        "live": true,
+        "focus": true
+      },
+      "updated": {
+        "value": "313",
+        "running": 0,
+        "live": true,
+        "focus": true
+      },
+      "interrupted": {
+        "value": "314",
+        "running": 0,
+        "live": true,
+        "focus": true
+      },
+      "after": {
+        "value": "314",
+        "running": 0,
+        "live": true,
+        "focus": true
+      },
+      "errors": [],
+      "writes": []
+    },
+    "history": {
+      "measurements": {
+        "directory": {
+          "ms": 7674,
+          "tokenMs": 7507
+        },
+        "card": {
+          "ms": 7195,
+          "tokenMs": 6857
+        }
+      },
+      "queryPlan": [
+        "SCAN json_each VIRTUAL TABLE INDEX 1:",
+        "SCAN json_each VIRTUAL TABLE INDEX 1:",
+        "MATERIALIZE prior_jobs",
+        "SEARCH a USING COVERING INDEX departed_profile_answers_message (answer_id=?)",
+        "SEARCH j USING INDEX sqlite_autoindex_queue_jobs_1 (message_id=?)",
+        "SEARCH a USING INDEX sqlite_autoindex_chat_metrics_attempts_1 (chat_id=? AND generation=?)",
+        "SCAN j",
+        "SCAN json_each VIRTUAL TABLE INDEX 1:",
+        "SEARCH g USING INDEX chat_generator_window (chat_id=? AND generation=? AND at>? AND at<?)",
+        "SEARCH j USING AUTOMATIC COVERING INDEX (job=?)"
+      ]
+    }
+  },
+  "workingTree253": {
+    "blobs": {
+      "web/src/reports/participants/MemberCard.tsx": "6a1c4480344327e877ab5bdc86e993d3cda01290",
+      "web/src/reports/participants/MemberStatistics.tsx": "5760229431109719515c01772c3243b7095b2340",
+      "web/src/reports/participants/useMemberSnapshot.ts": "be7b67c9d1725752d353cd018dee961a76b701c8",
+      "src/storage/participant-history.ts": "8a20aac9f241be8a65f98e34cd241e67ff1d7ead",
+      "src/storage/member-statistics.ts": "4b085bcb8571fb3db647495de8881e2534694cae"
+    },
+    "card": {
+      "before": {
+        "fields": 16,
+        "shown": true,
+        "focus": "BUTTON",
+        "hidden": false,
+        "scroll": 0
+      },
+      "during": {
+        "fields": 16,
+        "shown": true,
+        "focus": "BUTTON",
+        "hidden": false,
+        "scroll": 0
+      },
+      "after": {
+        "fields": 16,
+        "shown": true,
+        "focus": "BUTTON",
+        "hidden": false,
+        "scroll": 0
+      },
+      "eventOps": [
+        "member_check",
+        "member_stats"
+      ],
+      "errorText": [
+        "Не удалось обновить. Показаны прежние данные за указанные даты.",
+        "Повторить",
+        "Токены — нет данных."
+      ],
+      "visiblePeriod": "Месяц",
+      "stillDates": "1 дек. 2026 г., 00:00 – 23 дек. 2026 г., 10:30 UTC",
+      "afterErrorReads": [
+        "member_stats",
+        "member_gallery"
+      ],
+      "retriedPeriod": "1 дек. 2026 г., 00:00 – 23 дек. 2026 г., 10:30 UTC",
+      "retryOperations": [
+        "member_stats",
+        "member_gallery"
+      ],
+      "denied": {
+        "fields": 0,
+        "heading": "Мои беседы"
+      },
+      "errors": [],
+      "writes": []
+    },
+    "history": {
+      "measurements": {
+        "directory": {
+          "ms": 472,
+          "tokenMs": 44
+        },
+        "card": {
+          "ms": 286,
+          "tokenMs": 32
+        }
+      },
+      "queryPlan": [
+        "SCAN json_each VIRTUAL TABLE INDEX 1:",
+        "SCAN json_each VIRTUAL TABLE INDEX 1:",
+        "MATERIALIZE prior_jobs",
+        "SEARCH a USING COVERING INDEX departed_profile_answers_message (answer_id=?)",
+        "SEARCH j USING INDEX sqlite_autoindex_queue_jobs_1 (message_id=?)",
+        "SCAN j",
+        "SCAN json_each VIRTUAL TABLE INDEX 1:",
+        "SEARCH a USING AUTOMATIC PARTIAL COVERING INDEX (job=?)",
+        "SEARCH g USING INDEX chat_generator_window (chat_id=? AND generation=? AND at>? AND at<?)",
+        "SEARCH j USING AUTOMATIC COVERING INDEX (job=?)"
+      ]
+    }
+  }
+}

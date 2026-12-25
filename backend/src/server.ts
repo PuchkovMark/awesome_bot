@@ -263,7 +263,7 @@ export function createWebServer(
               if (response.destroyed) abort();
             }
             const requests = pending.get(auth.hash) ?? new Set<AbortController>();
-            if (control || personal) {
+            if (control || personal || (query.operation === 'watch' && query.guard)) {
               requests.add(disconnect);
               pending.set(auth.hash, requests);
             }

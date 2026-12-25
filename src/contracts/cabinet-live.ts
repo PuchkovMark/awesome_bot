@@ -5,11 +5,13 @@ export type CabinetWatch = {
   operation: 'watch';
   view: 'local' | 'owner';
   cursor?: string;
+  guard?: true;
   topic?: RefreshTopic;
 } & (CabinetTarget | { chatId?: never; generation?: never });
 
 export interface CabinetLiveSnapshot {
   cursor: string;
+  guard?: string;
   topic?: RefreshTopic;
   changes: Partial<
     Record<

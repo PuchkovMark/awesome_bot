@@ -1,0 +1,1771 @@
+{
+  "base": "f6f5f06ad2d446b08a7ec9b742e91eebb267ff17",
+  "date": "2026-12-25",
+  "client": "main-D-spXigW.js",
+  "browser": "Chrome 159.0.8154.112, Playwright",
+  "fixture": "Вымышленные данные. local — администратор, сайт 1366×900, светлая тема. owner — владелец, имитация Mini Apps 390×844, тёмная тема, уменьшение движения. Запросы перехвачены локально.",
+  "report": "kept — переключатель, выбор показателя, график, сводка и таблица. dates при hidden=true прочитаны из скрытого содержимого. weekReads — с первого выбора недели, включая ошибку.",
+  "10. Поздняя сверка": {
+    "assign-local": {
+      "prepare": 1,
+      "change": 1,
+      "receipt": 1,
+      "sameRequest": true,
+      "fieldsKept": 2,
+      "steps": 11,
+      "first": {
+        "top": 247.203125,
+        "bottom": 287.203125,
+        "header": 70,
+        "edge": 4,
+        "style": "solid",
+        "hit": true,
+        "full": true,
+        "focus": true,
+        "overflow": false
+      },
+      "again": {
+        "top": 247.203125,
+        "bottom": 287.203125,
+        "header": 70,
+        "edge": 4,
+        "style": "solid",
+        "hit": true,
+        "full": true,
+        "focus": true,
+        "overflow": false
+      },
+      "action": "Enter"
+    },
+    "assign-owner": {
+      "prepare": 1,
+      "change": 1,
+      "receipt": 1,
+      "sameRequest": true,
+      "fieldsKept": 2,
+      "steps": 11,
+      "first": {
+        "top": 332.09375,
+        "bottom": 372.09375,
+        "header": 160.03125,
+        "edge": 4,
+        "style": "solid",
+        "hit": true,
+        "full": true,
+        "focus": true,
+        "overflow": false
+      },
+      "again": {
+        "top": 332.09375,
+        "bottom": 372.09375,
+        "header": 160.03125,
+        "edge": 4,
+        "style": "solid",
+        "hit": true,
+        "full": true,
+        "focus": true,
+        "overflow": false
+      },
+      "action": "touch"
+    }
+  },
+  "11. Общая отмена": {
+    "cancel-local": {
+      "prepare": 1,
+      "change": 1,
+      "receipt": 1,
+      "sameRequest": true,
+      "direction": "group → mine → group",
+      "reload": true,
+      "otherEnabled": true,
+      "cleared": true
+    },
+    "cancel-local-rev": {
+      "prepare": 1,
+      "change": 1,
+      "receipt": 1,
+      "sameRequest": true,
+      "direction": "mine → group → mine",
+      "reload": true,
+      "otherEnabled": true,
+      "cleared": true
+    },
+    "cancel-owner": {
+      "prepare": 1,
+      "change": 1,
+      "receipt": 1,
+      "sameRequest": true,
+      "direction": "group → mine → group",
+      "reload": false,
+      "otherEnabled": true,
+      "cleared": true
+    },
+    "cancel-owner-rev": {
+      "prepare": 1,
+      "change": 1,
+      "receipt": 1,
+      "sameRequest": true,
+      "direction": "mine → group → mine",
+      "reload": false,
+      "otherEnabled": true,
+      "cleared": true
+    }
+  },
+  "12. Черновик паспорта": {
+    "passport-local": {
+      "retryPositions": [
+        {
+          "top": 14,
+          "bottom": 54,
+          "hit": true
+        },
+        {
+          "top": 14,
+          "bottom": 54,
+          "hit": true
+        },
+        {
+          "top": 14,
+          "bottom": 54,
+          "hit": true
+        },
+        {
+          "top": 14,
+          "bottom": 54,
+          "hit": true
+        }
+      ],
+      "dialogRestored": false,
+      "hiddenOnBoth": true,
+      "recoveredAfter": [
+        "offline",
+        "503"
+      ],
+      "conflict": "compare",
+      "changes": 0,
+      "controlsReads": 5
+    },
+    "passport-owner": {
+      "retryPositions": [
+        {
+          "top": 58,
+          "bottom": 98,
+          "hit": true
+        },
+        {
+          "top": 58,
+          "bottom": 98,
+          "hit": true
+        },
+        {
+          "top": 58,
+          "bottom": 98,
+          "hit": true
+        },
+        {
+          "top": 58,
+          "bottom": 98,
+          "hit": true
+        }
+      ],
+      "dialogRestored": false,
+      "hiddenOnBoth": true,
+      "recoveredAfter": [
+        "offline",
+        "503"
+      ],
+      "conflict": "compare",
+      "changes": 0,
+      "controlsReads": 5
+    }
+  },
+  "13. Опросы и модерация": {
+    "polls-local": {
+      "publicationChanges": 2,
+      "receiptOrder": [
+        1,
+        2
+      ],
+      "confirmedByOriginalId": true,
+      "otherNumberStable": true,
+      "independentLift": 1,
+      "correctPerson": true,
+      "sensitiveFieldsStored": false
+    },
+    "polls-owner": {
+      "publicationChanges": 2,
+      "receiptOrder": [
+        2,
+        1
+      ],
+      "confirmedByOriginalId": true,
+      "otherNumberStable": true,
+      "independentLift": 1,
+      "correctPerson": true,
+      "sensitiveFieldsStored": false
+    }
+  },
+  "15. Повтор отчёта": {
+    "report-local-1": {
+      "enters": 1,
+      "retryReads": 1,
+      "views": [
+        {
+          "state": "today",
+          "kept": [
+            true,
+            true,
+            true,
+            true,
+            true
+          ],
+          "height": 1534,
+          "busy": "false",
+          "hidden": false,
+          "period": "Сегодня",
+          "metric": "quota",
+          "focus": "Работа Пенька",
+          "y": 0,
+          "dates": "23 декабря 2026 г. — 23 декабря в 10:30 UTC",
+          "loading": null,
+          "weekReads": 0
+        },
+        {
+          "state": "503",
+          "kept": [
+            true,
+            true,
+            true,
+            true,
+            true
+          ],
+          "height": 1534,
+          "busy": "false",
+          "hidden": true,
+          "period": "Неделя",
+          "metric": "quota",
+          "focus": "Повторить",
+          "y": 0,
+          "dates": "23 декабря 2026 г. — 23 декабря в 10:30 UTC",
+          "loading": null,
+          "weekReads": 1
+        },
+        {
+          "state": "pending",
+          "kept": [
+            true,
+            true,
+            true,
+            true,
+            true
+          ],
+          "height": 1534,
+          "busy": "true",
+          "hidden": true,
+          "period": "Неделя",
+          "metric": "quota",
+          "focus": "body",
+          "y": 0,
+          "dates": "23 декабря 2026 г. — 23 декабря в 10:30 UTC",
+          "loading": "Загружаем отчёт за неделю…",
+          "weekReads": 2
+        },
+        {
+          "state": "restored",
+          "kept": [
+            true,
+            true,
+            true,
+            true,
+            true
+          ],
+          "height": 1534,
+          "busy": "false",
+          "hidden": false,
+          "period": "Неделя",
+          "metric": "quota",
+          "focus": "Неделя",
+          "y": 0,
+          "dates": "21 декабря 2026 г. — 23 декабря в 10:30 UTC",
+          "loading": null,
+          "weekReads": 2
+        }
+      ]
+    },
+    "report-local-2": {
+      "enters": 2,
+      "retryReads": 1,
+      "views": [
+        {
+          "state": "today",
+          "kept": [
+            true,
+            true,
+            true,
+            true,
+            true
+          ],
+          "height": 1534,
+          "busy": "false",
+          "hidden": false,
+          "period": "Сегодня",
+          "metric": "quota",
+          "focus": "Работа Пенька",
+          "y": 0,
+          "dates": "23 декабря 2026 г. — 23 декабря в 10:30 UTC",
+          "loading": null,
+          "weekReads": 0
+        },
+        {
+          "state": "503",
+          "kept": [
+            true,
+            true,
+            true,
+            true,
+            true
+          ],
+          "height": 1534,
+          "busy": "false",
+          "hidden": true,
+          "period": "Неделя",
+          "metric": "quota",
+          "focus": "Повторить",
+          "y": 0,
+          "dates": "23 декабря 2026 г. — 23 декабря в 10:30 UTC",
+          "loading": null,
+          "weekReads": 1
+        },
+        {
+          "state": "pending",
+          "kept": [
+            true,
+            true,
+            true,
+            true,
+            true
+          ],
+          "height": 1534,
+          "busy": "true",
+          "hidden": true,
+          "period": "Неделя",
+          "metric": "quota",
+          "focus": "body",
+          "y": 0,
+          "dates": "23 декабря 2026 г. — 23 декабря в 10:30 UTC",
+          "loading": "Загружаем отчёт за неделю…",
+          "weekReads": 2
+        },
+        {
+          "state": "restored",
+          "kept": [
+            true,
+            true,
+            true,
+            true,
+            true
+          ],
+          "height": 1534,
+          "busy": "false",
+          "hidden": false,
+          "period": "Неделя",
+          "metric": "quota",
+          "focus": "Неделя",
+          "y": 0,
+          "dates": "21 декабря 2026 г. — 23 декабря в 10:30 UTC",
+          "loading": null,
+          "weekReads": 2
+        },
+        {
+          "state": "month-pending",
+          "kept": [
+            true,
+            true,
+            true,
+            true,
+            true
+          ],
+          "height": 1534,
+          "busy": "true",
+          "hidden": true,
+          "period": "Месяц",
+          "metric": "quota",
+          "focus": "Месяц",
+          "y": 0,
+          "dates": "21 декабря 2026 г. — 23 декабря в 10:30 UTC",
+          "loading": "Загружаем отчёт за месяц…",
+          "weekReads": 2
+        },
+        {
+          "state": "month",
+          "kept": [
+            true,
+            true,
+            true,
+            true,
+            true
+          ],
+          "height": 1534,
+          "busy": "false",
+          "hidden": false,
+          "period": "Месяц",
+          "metric": "quota",
+          "focus": "Месяц",
+          "y": 0,
+          "dates": "1 декабря 2026 г. — 23 декабря в 10:30 UTC",
+          "loading": null,
+          "weekReads": 2
+        },
+        {
+          "state": "year-pending",
+          "kept": [
+            true,
+            true,
+            true,
+            true,
+            true
+          ],
+          "height": 1534,
+          "busy": "true",
+          "hidden": true,
+          "period": "Год",
+          "metric": "quota",
+          "focus": "Год",
+          "y": 0,
+          "dates": "1 декабря 2026 г. — 23 декабря в 10:30 UTC",
+          "loading": "Загружаем отчёт за год…",
+          "weekReads": 2
+        },
+        {
+          "state": "year",
+          "kept": [
+            true,
+            true,
+            true,
+            true,
+            true
+          ],
+          "height": 1534,
+          "busy": "false",
+          "hidden": false,
+          "period": "Год",
+          "metric": "quota",
+          "focus": "Год",
+          "y": 0,
+          "dates": "1 января 2026 г. — 23 декабря в 10:30 UTC",
+          "loading": null,
+          "weekReads": 2
+        },
+        {
+          "state": "today-pending",
+          "kept": [
+            true,
+            true,
+            true,
+            true,
+            true
+          ],
+          "height": 1534,
+          "busy": "true",
+          "hidden": true,
+          "period": "Сегодня",
+          "metric": "quota",
+          "focus": "Сегодня",
+          "y": 0,
+          "dates": "1 января 2026 г. — 23 декабря в 10:30 UTC",
+          "loading": "Загружаем отчёт за сегодня…",
+          "weekReads": 2
+        },
+        {
+          "state": "today",
+          "kept": [
+            true,
+            true,
+            true,
+            true,
+            true
+          ],
+          "height": 1534,
+          "busy": "false",
+          "hidden": false,
+          "period": "Сегодня",
+          "metric": "quota",
+          "focus": "Сегодня",
+          "y": 0,
+          "dates": "23 декабря 2026 г. — 23 декабря в 10:30 UTC",
+          "loading": null,
+          "weekReads": 2
+        },
+        {
+          "state": "late-month",
+          "kept": [
+            true,
+            true,
+            true,
+            true,
+            true
+          ],
+          "height": 1534,
+          "busy": "false",
+          "hidden": false,
+          "period": "Неделя",
+          "metric": "quota",
+          "focus": "Неделя",
+          "y": 0,
+          "dates": "21 декабря 2026 г. — 23 декабря в 10:30 UTC",
+          "loading": null,
+          "weekReads": 3
+        }
+      ]
+    },
+    "report-owner-1": {
+      "enters": 1,
+      "retryReads": 1,
+      "views": [
+        {
+          "state": "today",
+          "kept": [
+            true,
+            true,
+            true,
+            true,
+            true
+          ],
+          "height": 2096,
+          "busy": "false",
+          "hidden": false,
+          "period": "Сегодня",
+          "metric": "quota",
+          "focus": "Работа Пенька",
+          "y": 0,
+          "dates": "23 декабря 2026 г. — 23 декабря в 10:30 UTC",
+          "loading": null,
+          "weekReads": 0
+        },
+        {
+          "state": "503",
+          "kept": [
+            true,
+            true,
+            true,
+            true,
+            true
+          ],
+          "height": 2096,
+          "busy": "false",
+          "hidden": true,
+          "period": "Неделя",
+          "metric": "quota",
+          "focus": "Повторить",
+          "y": 0,
+          "dates": "23 декабря 2026 г. — 23 декабря в 10:30 UTC",
+          "loading": null,
+          "weekReads": 1
+        },
+        {
+          "state": "pending",
+          "kept": [
+            true,
+            true,
+            true,
+            true,
+            true
+          ],
+          "height": 2096,
+          "busy": "true",
+          "hidden": true,
+          "period": "Неделя",
+          "metric": "quota",
+          "focus": "body",
+          "y": 0,
+          "dates": "23 декабря 2026 г. — 23 декабря в 10:30 UTC",
+          "loading": "Загружаем отчёт за неделю…",
+          "weekReads": 2
+        },
+        {
+          "state": "restored",
+          "kept": [
+            true,
+            true,
+            true,
+            true,
+            true
+          ],
+          "height": 2096,
+          "busy": "false",
+          "hidden": false,
+          "period": "Неделя",
+          "metric": "quota",
+          "focus": "Неделя",
+          "y": 0,
+          "dates": "21 декабря 2026 г. — 23 декабря в 10:30 UTC",
+          "loading": null,
+          "weekReads": 2
+        }
+      ]
+    },
+    "report-owner-2": {
+      "enters": 2,
+      "retryReads": 1,
+      "views": [
+        {
+          "state": "today",
+          "kept": [
+            true,
+            true,
+            true,
+            true,
+            true
+          ],
+          "height": 2096,
+          "busy": "false",
+          "hidden": false,
+          "period": "Сегодня",
+          "metric": "quota",
+          "focus": "Работа Пенька",
+          "y": 0,
+          "dates": "23 декабря 2026 г. — 23 декабря в 10:30 UTC",
+          "loading": null,
+          "weekReads": 0
+        },
+        {
+          "state": "503",
+          "kept": [
+            true,
+            true,
+            true,
+            true,
+            true
+          ],
+          "height": 2096,
+          "busy": "false",
+          "hidden": true,
+          "period": "Неделя",
+          "metric": "quota",
+          "focus": "Повторить",
+          "y": 0,
+          "dates": "23 декабря 2026 г. — 23 декабря в 10:30 UTC",
+          "loading": null,
+          "weekReads": 1
+        },
+        {
+          "state": "pending",
+          "kept": [
+            true,
+            true,
+            true,
+            true,
+            true
+          ],
+          "height": 2096,
+          "busy": "true",
+          "hidden": true,
+          "period": "Неделя",
+          "metric": "quota",
+          "focus": "body",
+          "y": 0,
+          "dates": "23 декабря 2026 г. — 23 декабря в 10:30 UTC",
+          "loading": "Загружаем отчёт за неделю…",
+          "weekReads": 2
+        },
+        {
+          "state": "restored",
+          "kept": [
+            true,
+            true,
+            true,
+            true,
+            true
+          ],
+          "height": 2096,
+          "busy": "false",
+          "hidden": false,
+          "period": "Неделя",
+          "metric": "quota",
+          "focus": "Неделя",
+          "y": 0,
+          "dates": "21 декабря 2026 г. — 23 декабря в 10:30 UTC",
+          "loading": null,
+          "weekReads": 2
+        },
+        {
+          "state": "month-pending",
+          "kept": [
+            true,
+            true,
+            true,
+            true,
+            true
+          ],
+          "height": 2096,
+          "busy": "true",
+          "hidden": true,
+          "period": "Месяц",
+          "metric": "quota",
+          "focus": "Месяц",
+          "y": 0,
+          "dates": "21 декабря 2026 г. — 23 декабря в 10:30 UTC",
+          "loading": "Загружаем отчёт за месяц…",
+          "weekReads": 2
+        },
+        {
+          "state": "month",
+          "kept": [
+            true,
+            true,
+            true,
+            true,
+            true
+          ],
+          "height": 2096,
+          "busy": "false",
+          "hidden": false,
+          "period": "Месяц",
+          "metric": "quota",
+          "focus": "Месяц",
+          "y": 0,
+          "dates": "1 декабря 2026 г. — 23 декабря в 10:30 UTC",
+          "loading": null,
+          "weekReads": 2
+        },
+        {
+          "state": "year-pending",
+          "kept": [
+            true,
+            true,
+            true,
+            true,
+            true
+          ],
+          "height": 2096,
+          "busy": "true",
+          "hidden": true,
+          "period": "Год",
+          "metric": "quota",
+          "focus": "Год",
+          "y": 0,
+          "dates": "1 декабря 2026 г. — 23 декабря в 10:30 UTC",
+          "loading": "Загружаем отчёт за год…",
+          "weekReads": 2
+        },
+        {
+          "state": "year",
+          "kept": [
+            true,
+            true,
+            true,
+            true,
+            true
+          ],
+          "height": 2116,
+          "busy": "false",
+          "hidden": false,
+          "period": "Год",
+          "metric": "quota",
+          "focus": "Год",
+          "y": 0,
+          "dates": "1 января 2026 г. — 23 декабря в 10:30 UTC",
+          "loading": null,
+          "weekReads": 2
+        },
+        {
+          "state": "today-pending",
+          "kept": [
+            true,
+            true,
+            true,
+            true,
+            true
+          ],
+          "height": 2116,
+          "busy": "true",
+          "hidden": true,
+          "period": "Сегодня",
+          "metric": "quota",
+          "focus": "Сегодня",
+          "y": 0,
+          "dates": "1 января 2026 г. — 23 декабря в 10:30 UTC",
+          "loading": "Загружаем отчёт за сегодня…",
+          "weekReads": 2
+        },
+        {
+          "state": "today",
+          "kept": [
+            true,
+            true,
+            true,
+            true,
+            true
+          ],
+          "height": 2096,
+          "busy": "false",
+          "hidden": false,
+          "period": "Сегодня",
+          "metric": "quota",
+          "focus": "Сегодня",
+          "y": 0,
+          "dates": "23 декабря 2026 г. — 23 декабря в 10:30 UTC",
+          "loading": null,
+          "weekReads": 2
+        },
+        {
+          "state": "late-month",
+          "kept": [
+            true,
+            true,
+            true,
+            true,
+            true
+          ],
+          "height": 2096,
+          "busy": "false",
+          "hidden": false,
+          "period": "Неделя",
+          "metric": "quota",
+          "focus": "Неделя",
+          "y": 0,
+          "dates": "21 декабря 2026 г. — 23 декабря в 10:30 UTC",
+          "loading": null,
+          "weekReads": 3
+        }
+      ]
+    }
+  },
+  "Смежные проверки": {
+    "revoke-local": {
+      "hiddenAfterMs": 9790,
+      "screen": "Мои беседы",
+      "namesVisible": false,
+      "changes": 0
+    },
+    "first-local": {
+      "guardReply": 200,
+      "versionChanged": true,
+      "fields": {
+        "before": 0,
+        "waiting": 0,
+        "after": 0
+      },
+      "imageRequests": 0,
+      "checks": 1,
+      "heading": "Участники",
+      "changes": 0
+    },
+    "rights-local": {
+      "targetCorrect": true,
+      "focusBackToCard": true,
+      "writes": 0
+    },
+    "revoke-owner": {
+      "hiddenAfterMs": 9748,
+      "screen": "Нет доступных бесед",
+      "namesVisible": false,
+      "changes": 0
+    },
+    "first-owner": {
+      "guardReply": 403,
+      "versionChanged": false,
+      "fields": {
+        "before": 0,
+        "waiting": 0,
+        "after": 0
+      },
+      "imageRequests": 0,
+      "checks": 1,
+      "heading": "Подключение",
+      "changes": 0
+    },
+    "rights-owner": {
+      "targetCorrect": true,
+      "focusBackToCard": true,
+      "writes": 0
+    }
+  },
+  "Дополнительный проход": {
+    "fixture": "local — создатель, имитация Mini Apps 390×844, тёмная тема, уменьшение движения. owner — владелец, сайт 1366×900, светлая тема.",
+    "assign-local": {
+      "prepare": 1,
+      "change": 1,
+      "receipt": 1,
+      "sameRequest": true,
+      "fieldsKept": 2,
+      "steps": 11,
+      "first": {
+        "top": 277.0625,
+        "bottom": 317.0625,
+        "header": 105,
+        "edge": 4,
+        "style": "solid",
+        "hit": true,
+        "full": true,
+        "focus": true,
+        "overflow": false
+      },
+      "again": {
+        "top": 277.0625,
+        "bottom": 317.0625,
+        "header": 105,
+        "edge": 4,
+        "style": "solid",
+        "hit": true,
+        "full": true,
+        "focus": true,
+        "overflow": false
+      },
+      "action": "touch"
+    },
+    "assign-owner": {
+      "prepare": 1,
+      "change": 1,
+      "receipt": 1,
+      "sameRequest": true,
+      "fieldsKept": 2,
+      "steps": 11,
+      "first": {
+        "top": 247.203125,
+        "bottom": 287.203125,
+        "header": 70,
+        "edge": 4,
+        "style": "solid",
+        "hit": true,
+        "full": true,
+        "focus": true,
+        "overflow": false
+      },
+      "again": {
+        "top": 247.203125,
+        "bottom": 287.203125,
+        "header": 70,
+        "edge": 4,
+        "style": "solid",
+        "hit": true,
+        "full": true,
+        "focus": true,
+        "overflow": false
+      },
+      "action": "Enter"
+    },
+    "cancel-local-rev": {
+      "prepare": 1,
+      "change": 1,
+      "receipt": 1,
+      "sameRequest": true,
+      "direction": "mine → group → mine",
+      "reload": false,
+      "otherEnabled": true,
+      "cleared": true
+    },
+    "cancel-local": {
+      "prepare": 1,
+      "change": 1,
+      "receipt": 1,
+      "sameRequest": true,
+      "direction": "group → mine → group",
+      "reload": false,
+      "otherEnabled": true,
+      "cleared": true
+    },
+    "cancel-owner-rev": {
+      "prepare": 1,
+      "change": 1,
+      "receipt": 1,
+      "sameRequest": true,
+      "direction": "mine → group → mine",
+      "reload": true,
+      "otherEnabled": true,
+      "cleared": true
+    },
+    "cancel-owner": {
+      "prepare": 1,
+      "change": 1,
+      "receipt": 1,
+      "sameRequest": true,
+      "direction": "group → mine → group",
+      "reload": true,
+      "otherEnabled": true,
+      "cleared": true
+    },
+    "passport-local": {
+      "retryPositions": [
+        {
+          "top": 58,
+          "bottom": 98,
+          "hit": true
+        },
+        {
+          "top": 58,
+          "bottom": 98,
+          "hit": true
+        },
+        {
+          "top": 58,
+          "bottom": 98,
+          "hit": true
+        },
+        {
+          "top": 58,
+          "bottom": 98,
+          "hit": true
+        }
+      ],
+      "dialogRestored": false,
+      "hiddenOnBoth": true,
+      "recoveredAfter": [
+        "offline",
+        "503"
+      ],
+      "conflict": "compare",
+      "changes": 0,
+      "controlsReads": 5
+    },
+    "passport-owner": {
+      "retryPositions": [
+        {
+          "top": 14,
+          "bottom": 54,
+          "hit": true
+        },
+        {
+          "top": 14,
+          "bottom": 54,
+          "hit": true
+        },
+        {
+          "top": 14,
+          "bottom": 54,
+          "hit": true
+        },
+        {
+          "top": 14,
+          "bottom": 54,
+          "hit": true
+        }
+      ],
+      "dialogRestored": false,
+      "hiddenOnBoth": true,
+      "recoveredAfter": [
+        "offline",
+        "503"
+      ],
+      "conflict": "compare",
+      "changes": 0,
+      "controlsReads": 5
+    },
+    "polls-local": {
+      "publicationChanges": 2,
+      "receiptOrder": [
+        2,
+        1
+      ],
+      "confirmedByOriginalId": true,
+      "otherNumberStable": true,
+      "independentLift": 1,
+      "correctPerson": true,
+      "sensitiveFieldsStored": false
+    },
+    "polls-owner": {
+      "publicationChanges": 2,
+      "receiptOrder": [
+        1,
+        2
+      ],
+      "confirmedByOriginalId": true,
+      "otherNumberStable": true,
+      "independentLift": 1,
+      "correctPerson": true,
+      "sensitiveFieldsStored": false
+    },
+    "report-local-1": {
+      "enters": 1,
+      "retryReads": 1,
+      "views": [
+        {
+          "state": "today",
+          "kept": [
+            true,
+            true,
+            true,
+            true,
+            true
+          ],
+          "height": 2096,
+          "busy": "false",
+          "hidden": false,
+          "period": "Сегодня",
+          "metric": "quota",
+          "focus": "Работа Пенька",
+          "y": 0,
+          "dates": "23 декабря 2026 г. — 23 декабря в 10:30 UTC",
+          "loading": null,
+          "weekReads": 0
+        },
+        {
+          "state": "503",
+          "kept": [
+            true,
+            true,
+            true,
+            true,
+            true
+          ],
+          "height": 2096,
+          "busy": "false",
+          "hidden": true,
+          "period": "Неделя",
+          "metric": "quota",
+          "focus": "Повторить",
+          "y": 0,
+          "dates": "23 декабря 2026 г. — 23 декабря в 10:30 UTC",
+          "loading": null,
+          "weekReads": 1
+        },
+        {
+          "state": "pending",
+          "kept": [
+            true,
+            true,
+            true,
+            true,
+            true
+          ],
+          "height": 2096,
+          "busy": "true",
+          "hidden": true,
+          "period": "Неделя",
+          "metric": "quota",
+          "focus": "body",
+          "y": 0,
+          "dates": "23 декабря 2026 г. — 23 декабря в 10:30 UTC",
+          "loading": "Загружаем отчёт за неделю…",
+          "weekReads": 2
+        },
+        {
+          "state": "restored",
+          "kept": [
+            true,
+            true,
+            true,
+            true,
+            true
+          ],
+          "height": 2096,
+          "busy": "false",
+          "hidden": false,
+          "period": "Неделя",
+          "metric": "quota",
+          "focus": "Неделя",
+          "y": 0,
+          "dates": "21 декабря 2026 г. — 23 декабря в 10:30 UTC",
+          "loading": null,
+          "weekReads": 2
+        }
+      ]
+    },
+    "report-local-2": {
+      "enters": 2,
+      "retryReads": 1,
+      "views": [
+        {
+          "state": "today",
+          "kept": [
+            true,
+            true,
+            true,
+            true,
+            true
+          ],
+          "height": 2096,
+          "busy": "false",
+          "hidden": false,
+          "period": "Сегодня",
+          "metric": "quota",
+          "focus": "Работа Пенька",
+          "y": 0,
+          "dates": "23 декабря 2026 г. — 23 декабря в 10:30 UTC",
+          "loading": null,
+          "weekReads": 0
+        },
+        {
+          "state": "503",
+          "kept": [
+            true,
+            true,
+            true,
+            true,
+            true
+          ],
+          "height": 2096,
+          "busy": "false",
+          "hidden": true,
+          "period": "Неделя",
+          "metric": "quota",
+          "focus": "Повторить",
+          "y": 0,
+          "dates": "23 декабря 2026 г. — 23 декабря в 10:30 UTC",
+          "loading": null,
+          "weekReads": 1
+        },
+        {
+          "state": "pending",
+          "kept": [
+            true,
+            true,
+            true,
+            true,
+            true
+          ],
+          "height": 2096,
+          "busy": "true",
+          "hidden": true,
+          "period": "Неделя",
+          "metric": "quota",
+          "focus": "body",
+          "y": 0,
+          "dates": "23 декабря 2026 г. — 23 декабря в 10:30 UTC",
+          "loading": "Загружаем отчёт за неделю…",
+          "weekReads": 2
+        },
+        {
+          "state": "restored",
+          "kept": [
+            true,
+            true,
+            true,
+            true,
+            true
+          ],
+          "height": 2096,
+          "busy": "false",
+          "hidden": false,
+          "period": "Неделя",
+          "metric": "quota",
+          "focus": "Неделя",
+          "y": 0,
+          "dates": "21 декабря 2026 г. — 23 декабря в 10:30 UTC",
+          "loading": null,
+          "weekReads": 2
+        },
+        {
+          "state": "month-pending",
+          "kept": [
+            true,
+            true,
+            true,
+            true,
+            true
+          ],
+          "height": 2096,
+          "busy": "true",
+          "hidden": true,
+          "period": "Месяц",
+          "metric": "quota",
+          "focus": "Месяц",
+          "y": 0,
+          "dates": "21 декабря 2026 г. — 23 декабря в 10:30 UTC",
+          "loading": "Загружаем отчёт за месяц…",
+          "weekReads": 2
+        },
+        {
+          "state": "month",
+          "kept": [
+            true,
+            true,
+            true,
+            true,
+            true
+          ],
+          "height": 2096,
+          "busy": "false",
+          "hidden": false,
+          "period": "Месяц",
+          "metric": "quota",
+          "focus": "Месяц",
+          "y": 0,
+          "dates": "1 декабря 2026 г. — 23 декабря в 10:30 UTC",
+          "loading": null,
+          "weekReads": 2
+        },
+        {
+          "state": "year-pending",
+          "kept": [
+            true,
+            true,
+            true,
+            true,
+            true
+          ],
+          "height": 2096,
+          "busy": "true",
+          "hidden": true,
+          "period": "Год",
+          "metric": "quota",
+          "focus": "Год",
+          "y": 0,
+          "dates": "1 декабря 2026 г. — 23 декабря в 10:30 UTC",
+          "loading": "Загружаем отчёт за год…",
+          "weekReads": 2
+        },
+        {
+          "state": "year",
+          "kept": [
+            true,
+            true,
+            true,
+            true,
+            true
+          ],
+          "height": 2116,
+          "busy": "false",
+          "hidden": false,
+          "period": "Год",
+          "metric": "quota",
+          "focus": "Год",
+          "y": 0,
+          "dates": "1 января 2026 г. — 23 декабря в 10:30 UTC",
+          "loading": null,
+          "weekReads": 2
+        },
+        {
+          "state": "today-pending",
+          "kept": [
+            true,
+            true,
+            true,
+            true,
+            true
+          ],
+          "height": 2116,
+          "busy": "true",
+          "hidden": true,
+          "period": "Сегодня",
+          "metric": "quota",
+          "focus": "Сегодня",
+          "y": 0,
+          "dates": "1 января 2026 г. — 23 декабря в 10:30 UTC",
+          "loading": "Загружаем отчёт за сегодня…",
+          "weekReads": 2
+        },
+        {
+          "state": "today",
+          "kept": [
+            true,
+            true,
+            true,
+            true,
+            true
+          ],
+          "height": 2096,
+          "busy": "false",
+          "hidden": false,
+          "period": "Сегодня",
+          "metric": "quota",
+          "focus": "Сегодня",
+          "y": 0,
+          "dates": "23 декабря 2026 г. — 23 декабря в 10:30 UTC",
+          "loading": null,
+          "weekReads": 2
+        },
+        {
+          "state": "late-month",
+          "kept": [
+            true,
+            true,
+            true,
+            true,
+            true
+          ],
+          "height": 2096,
+          "busy": "false",
+          "hidden": false,
+          "period": "Неделя",
+          "metric": "quota",
+          "focus": "Неделя",
+          "y": 0,
+          "dates": "21 декабря 2026 г. — 23 декабря в 10:30 UTC",
+          "loading": null,
+          "weekReads": 3
+        }
+      ]
+    },
+    "report-owner-1": {
+      "enters": 1,
+      "retryReads": 1,
+      "views": [
+        {
+          "state": "today",
+          "kept": [
+            true,
+            true,
+            true,
+            true,
+            true
+          ],
+          "height": 1534,
+          "busy": "false",
+          "hidden": false,
+          "period": "Сегодня",
+          "metric": "quota",
+          "focus": "Работа Пенька",
+          "y": 0,
+          "dates": "23 декабря 2026 г. — 23 декабря в 10:30 UTC",
+          "loading": null,
+          "weekReads": 0
+        },
+        {
+          "state": "503",
+          "kept": [
+            true,
+            true,
+            true,
+            true,
+            true
+          ],
+          "height": 1534,
+          "busy": "false",
+          "hidden": true,
+          "period": "Неделя",
+          "metric": "quota",
+          "focus": "Повторить",
+          "y": 0,
+          "dates": "23 декабря 2026 г. — 23 декабря в 10:30 UTC",
+          "loading": null,
+          "weekReads": 1
+        },
+        {
+          "state": "pending",
+          "kept": [
+            true,
+            true,
+            true,
+            true,
+            true
+          ],
+          "height": 1534,
+          "busy": "true",
+          "hidden": true,
+          "period": "Неделя",
+          "metric": "quota",
+          "focus": "body",
+          "y": 0,
+          "dates": "23 декабря 2026 г. — 23 декабря в 10:30 UTC",
+          "loading": "Загружаем отчёт за неделю…",
+          "weekReads": 2
+        },
+        {
+          "state": "restored",
+          "kept": [
+            true,
+            true,
+            true,
+            true,
+            true
+          ],
+          "height": 1534,
+          "busy": "false",
+          "hidden": false,
+          "period": "Неделя",
+          "metric": "quota",
+          "focus": "Неделя",
+          "y": 0,
+          "dates": "21 декабря 2026 г. — 23 декабря в 10:30 UTC",
+          "loading": null,
+          "weekReads": 2
+        }
+      ]
+    },
+    "report-owner-2": {
+      "enters": 2,
+      "retryReads": 1,
+      "views": [
+        {
+          "state": "today",
+          "kept": [
+            true,
+            true,
+            true,
+            true,
+            true
+          ],
+          "height": 1534,
+          "busy": "false",
+          "hidden": false,
+          "period": "Сегодня",
+          "metric": "quota",
+          "focus": "Работа Пенька",
+          "y": 0,
+          "dates": "23 декабря 2026 г. — 23 декабря в 10:30 UTC",
+          "loading": null,
+          "weekReads": 0
+        },
+        {
+          "state": "503",
+          "kept": [
+            true,
+            true,
+            true,
+            true,
+            true
+          ],
+          "height": 1534,
+          "busy": "false",
+          "hidden": true,
+          "period": "Неделя",
+          "metric": "quota",
+          "focus": "Повторить",
+          "y": 0,
+          "dates": "23 декабря 2026 г. — 23 декабря в 10:30 UTC",
+          "loading": null,
+          "weekReads": 1
+        },
+        {
+          "state": "pending",
+          "kept": [
+            true,
+            true,
+            true,
+            true,
+            true
+          ],
+          "height": 1534,
+          "busy": "true",
+          "hidden": true,
+          "period": "Неделя",
+          "metric": "quota",
+          "focus": "body",
+          "y": 0,
+          "dates": "23 декабря 2026 г. — 23 декабря в 10:30 UTC",
+          "loading": "Загружаем отчёт за неделю…",
+          "weekReads": 2
+        },
+        {
+          "state": "restored",
+          "kept": [
+            true,
+            true,
+            true,
+            true,
+            true
+          ],
+          "height": 1534,
+          "busy": "false",
+          "hidden": false,
+          "period": "Неделя",
+          "metric": "quota",
+          "focus": "Неделя",
+          "y": 0,
+          "dates": "21 декабря 2026 г. — 23 декабря в 10:30 UTC",
+          "loading": null,
+          "weekReads": 2
+        },
+        {
+          "state": "month-pending",
+          "kept": [
+            true,
+            true,
+            true,
+            true,
+            true
+          ],
+          "height": 1534,
+          "busy": "true",
+          "hidden": true,
+          "period": "Месяц",
+          "metric": "quota",
+          "focus": "Месяц",
+          "y": 0,
+          "dates": "21 декабря 2026 г. — 23 декабря в 10:30 UTC",
+          "loading": "Загружаем отчёт за месяц…",
+          "weekReads": 2
+        },
+        {
+          "state": "month",
+          "kept": [
+            true,
+            true,
+            true,
+            true,
+            true
+          ],
+          "height": 1534,
+          "busy": "false",
+          "hidden": false,
+          "period": "Месяц",
+          "metric": "quota",
+          "focus": "Месяц",
+          "y": 0,
+          "dates": "1 декабря 2026 г. — 23 декабря в 10:30 UTC",
+          "loading": null,
+          "weekReads": 2
+        },
+        {
+          "state": "year-pending",
+          "kept": [
+            true,
+            true,
+            true,
+            true,
+            true
+          ],
+          "height": 1534,
+          "busy": "true",
+          "hidden": true,
+          "period": "Год",
+          "metric": "quota",
+          "focus": "Год",
+          "y": 0,
+          "dates": "1 декабря 2026 г. — 23 декабря в 10:30 UTC",
+          "loading": "Загружаем отчёт за год…",
+          "weekReads": 2
+        },
+        {
+          "state": "year",
+          "kept": [
+            true,
+            true,
+            true,
+            true,
+            true
+          ],
+          "height": 1534,
+          "busy": "false",
+          "hidden": false,
+          "period": "Год",
+          "metric": "quota",
+          "focus": "Год",
+          "y": 0,
+          "dates": "1 января 2026 г. — 23 декабря в 10:30 UTC",
+          "loading": null,
+          "weekReads": 2
+        },
+        {
+          "state": "today-pending",
+          "kept": [
+            true,
+            true,
+            true,
+            true,
+            true
+          ],
+          "height": 1534,
+          "busy": "true",
+          "hidden": true,
+          "period": "Сегодня",
+          "metric": "quota",
+          "focus": "Сегодня",
+          "y": 0,
+          "dates": "1 января 2026 г. — 23 декабря в 10:30 UTC",
+          "loading": "Загружаем отчёт за сегодня…",
+          "weekReads": 2
+        },
+        {
+          "state": "today",
+          "kept": [
+            true,
+            true,
+            true,
+            true,
+            true
+          ],
+          "height": 1534,
+          "busy": "false",
+          "hidden": false,
+          "period": "Сегодня",
+          "metric": "quota",
+          "focus": "Сегодня",
+          "y": 0,
+          "dates": "23 декабря 2026 г. — 23 декабря в 10:30 UTC",
+          "loading": null,
+          "weekReads": 2
+        },
+        {
+          "state": "late-month",
+          "kept": [
+            true,
+            true,
+            true,
+            true,
+            true
+          ],
+          "height": 1534,
+          "busy": "false",
+          "hidden": false,
+          "period": "Неделя",
+          "metric": "quota",
+          "focus": "Неделя",
+          "y": 0,
+          "dates": "21 декабря 2026 г. — 23 декабря в 10:30 UTC",
+          "loading": null,
+          "weekReads": 3
+        }
+      ]
+    }
+  },
+  "Отступ VK после обрыва связи": [
+    {
+      "role": "owner",
+      "width": 390,
+      "height": 844,
+      "panel": 44,
+      "alertTop": 44,
+      "buttonTop": 58,
+      "buttonBottom": 98,
+      "center": true,
+      "overflow": false
+    },
+    {
+      "role": "owner",
+      "width": 320,
+      "height": 710,
+      "panel": 88,
+      "alertTop": 88,
+      "buttonTop": 122.015625,
+      "buttonBottom": 162.015625,
+      "center": true,
+      "overflow": false
+    },
+    {
+      "role": "owner",
+      "width": 568,
+      "height": 320,
+      "panel": 44,
+      "alertTop": 44,
+      "buttonTop": 58,
+      "buttonBottom": 98,
+      "center": true,
+      "overflow": false
+    },
+    {
+      "role": "local",
+      "width": 390,
+      "height": 844,
+      "panel": 44,
+      "alertTop": 44,
+      "buttonTop": 58,
+      "buttonBottom": 98,
+      "center": true,
+      "overflow": false
+    },
+    {
+      "role": "local",
+      "width": 320,
+      "height": 710,
+      "panel": 88,
+      "alertTop": 88,
+      "buttonTop": 122.015625,
+      "buttonBottom": 162.015625,
+      "center": true,
+      "overflow": false
+    },
+    {
+      "role": "local",
+      "width": 568,
+      "height": 320,
+      "panel": 44,
+      "alertTop": 44,
+      "buttonTop": 58,
+      "buttonBottom": 98,
+      "center": true,
+      "overflow": false
+    }
+  ]
+}

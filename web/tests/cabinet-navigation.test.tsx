@@ -5,6 +5,44 @@ import { test, expect, vi } from 'vitest';
 import { CabinetNavigation } from '../src/app/CabinetNavigation';
 import { localHash, localRoute, editors } from '../src/shared/local-route';
 const chat = { chatId: 'vk:2000000001', generation: 4 } as const;
+test('открытое мобильное меню показывает название группы и действующую роль', async () => {
+  vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
+  vi.stubGlobal('matchMedia', (media: string) =>
+    Object.assign(new EventTarget(), { media, matches: true }),
+  );
+  const push = vi.spyOn(window.history, 'pushState').mockImplementation(() => {});
+  const host = document.body.appendChild(document.createElement('div'));
+  const root = createRoot(host);
+  const place = {
+    view: 'local',
+    title: 'Озёрный клуб любителей дальних походов и весенних путешествий',
+    role: 'Администратор Пенька',
+    back: vi.fn(),
+    section: 'overview',
+    choose: vi.fn(),
+  } as const;
+  try {
+    await act(async () =>
+      root.render(
+        <CabinetNavigation view="local" place={place}>
+          Обзор
+        </CabinetNavigation>,
+      ),
+    );
+    await act(async () =>
+      host.querySelector<HTMLButtonElement>('[aria-label="Открыть меню"]')!.click(),
+    );
+    const label = document.querySelector('.cabinet-drawer .nav-chat');
+    expect(label?.textContent).toContain(place.title);
+    expect(label?.querySelector('small')?.textContent).toBe(place.role);
+  } finally {
+    await act(async () => root.unmount());
+    host.remove();
+    push.mockRestore();
+    vi.unstubAllGlobals();
+  }
+});
+
 test('у каждой страницы есть однозначная ссылка, у старой ссылки нет роли владельца', () => {
   for (const section of [
     ...editors,

@@ -3,7 +3,8 @@ import { isMemberUpdate } from '../contracts/cabinet-participants';
 import { refreshProtocol } from '../contracts/cabinet-refresh';
 import { readMemberImage } from './cabinet-member-image';
 import { readMemberCard, readCard } from './cabinet-member-card';
-import { cabinetReminders } from './cabinet-reminders';
+import { controlBinding, controlHash } from '../storage/cabinet-control-requests';
+import { cabinetReminders, reminderAccess } from './cabinet-reminders';
 import { isControlsQuery } from '../contracts/cabinet-controls';
 import { cabinetControls } from './cabinet-controls';
 import { requestListener } from '../http/request-listener';
@@ -73,13 +74,26 @@ export function cabinetOperations(options: {
   return async (actor, query, binding, signal) => {
     if (query.operation === 'panel_metrics') return panelMetrics(options, actor, query, binding);
     if (query.operation === 'watch') {
-      const deadline = performance.now() + 15_000;
+      const session = query.guard && controlBinding(binding, query.view);
+      if (query.guard && !session) return { ok: false, error: 'forbidden' };
+      const deadline = performance.now() + (session ? 6000 : 15_000);
       do {
         if (signal?.aborted) break;
         if (
           query.view === 'owner' &&
           (actor !== options.ownerId ||
             !options.authorization.checkInstallationOwner(actor, 'service.chats.read').allowed)
+        )
+          return { ok: false, error: 'forbidden' };
+        if (
+          session &&
+          query.topic !== 'members' &&
+          !reminderAccess(
+            options,
+            actor,
+            query.view,
+            query.chatId === undefined ? undefined : query,
+          )
         )
           return { ok: false, error: 'forbidden' };
         const snapshot = cabinetSnapshot(
@@ -91,6 +105,15 @@ export function cabinetOperations(options: {
         );
         if (!snapshot)
           return { ok: false, error: query.view === 'local' ? 'forbidden' : 'stale_request' };
+        if (session)
+          snapshot.guard = controlHash([
+            'access',
+            session,
+            actor,
+            query.view,
+            query.chatId,
+            query.generation,
+          ]);
         if (snapshot.cursor !== query.cursor || performance.now() >= deadline)
           return { ok: true, value: snapshot };
         await delay(600, undefined, { signal }).catch(() => undefined);

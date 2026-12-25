@@ -1,0 +1,2132 @@
+{
+  "Условия": "Вымышленные данные. В новых сценариях mini=true — имитация Mini Apps 390×844, тёмная тема, уменьшение движения. mini=false — сайт 1366×900, светлая тема. local — местные права, owner — владелец. Поле change или mutations считает запросы изменения к имитатору, receipt или checks при сверке — чтения исходной квитанции. В снимках формы before, pending и after поле checks считает видимые кнопки сверки.",
+  "Новые сценарии": [
+    {
+      "id": "cancel",
+      "role": "local",
+      "mini": false,
+      "filtered": [
+        {
+          "text": "Отмена не подтвержденаСверить отмену",
+          "ariaLabel": null,
+          "ariaDesc": null
+        },
+        {
+          "text": "Отмена не подтвержденаНе удалось получить ответ. Проверьте результат перед повтором.Сверить отмену",
+          "ariaLabel": null,
+          "ariaDesc": null
+        }
+      ],
+      "labels": [
+        "- button \"Сверить отмену\"",
+        "- button \"Сверить отмену\""
+      ],
+      "correctlyMatchedWhenVisible": true,
+      "prepare": 2,
+      "change": 2,
+      "receipt": 1
+    },
+    {
+      "id": "cancel",
+      "role": "owner",
+      "mini": true,
+      "filtered": [
+        {
+          "text": "Отмена не подтвержденаСверить отмену",
+          "ariaLabel": null,
+          "ariaDesc": null
+        },
+        {
+          "text": "Отмена не подтвержденаНе удалось получить ответ. Проверьте результат перед повтором.Сверить отмену",
+          "ariaLabel": null,
+          "ariaDesc": null
+        }
+      ],
+      "labels": [
+        "- button \"Сверить отмену\"",
+        "- button \"Сверить отмену\""
+      ],
+      "correctlyMatchedWhenVisible": true,
+      "prepare": 2,
+      "change": 2,
+      "receipt": 1
+    },
+    {
+      "id": "failure",
+      "role": "local",
+      "mini": false,
+      "before": [
+        "Где собираемся в пятницу?",
+        "Кафе\nОфис"
+      ],
+      "hiddenDuringError": true,
+      "reopened": [
+        "",
+        ""
+      ],
+      "dialogs": 0,
+      "watchReads": 7,
+      "repeats": 2,
+      "prepare": 0,
+      "change": 0,
+      "receipt": 0
+    },
+    {
+      "id": "failure",
+      "role": "owner",
+      "mini": true,
+      "before": [
+        "Где собираемся в пятницу?",
+        "Кафе\nОфис"
+      ],
+      "hiddenDuringError": true,
+      "reopened": [
+        "",
+        ""
+      ],
+      "dialogs": 0,
+      "watchReads": 7,
+      "repeats": 2,
+      "prepare": 0,
+      "change": 0,
+      "receipt": 0
+    },
+    {
+      "id": "failureR",
+      "role": "local",
+      "mini": false,
+      "before": [
+        "Принести проектор",
+        "2032-08-07T12:00"
+      ],
+      "hiddenDuringError": true,
+      "reopened": [
+        "",
+        ""
+      ],
+      "dialogs": 0,
+      "watchReads": 3,
+      "repeats": 2,
+      "prepare": 0,
+      "change": 0,
+      "receipt": 0
+    },
+    {
+      "id": "failureR",
+      "role": "owner",
+      "mini": true,
+      "before": [
+        "Принести проектор",
+        "2032-08-07T12:00"
+      ],
+      "hiddenDuringError": true,
+      "reopened": [
+        "",
+        ""
+      ],
+      "dialogs": 0,
+      "watchReads": 3,
+      "repeats": 2,
+      "prepare": 0,
+      "change": 0,
+      "receipt": 0
+    },
+    {
+      "id": "filter",
+      "role": "local",
+      "mini": false,
+      "pending": "Показать\nЗавершённые\nПоказать\nНовый опрос\n\nЗагружаем опросы…",
+      "after": [
+        "Не удалось обновить настройки. Показаны данные последней успешной загрузки.",
+        "Загружаем опросы…"
+      ],
+      "beforeRetry": {
+        "disabledNewPoll": true,
+        "oldLoading": true,
+        "closedRequests": 1
+      },
+      "stableAfter2900ms": true,
+      "closedReadsAfterRetry": 2,
+      "correctAfterRetry": true,
+      "prepare": 0,
+      "change": 0,
+      "receipt": 0
+    },
+    {
+      "id": "filter",
+      "role": "owner",
+      "mini": true,
+      "pending": "Показать\nЗавершённые\nПоказать\nНовый опрос\n\nЗагружаем опросы…",
+      "after": [
+        "Не удалось обновить настройки. Показаны данные последней успешной загрузки.",
+        "Загружаем опросы…"
+      ],
+      "beforeRetry": {
+        "disabledNewPoll": true,
+        "oldLoading": true,
+        "closedRequests": 1
+      },
+      "stableAfter2900ms": true,
+      "closedReadsAfterRetry": 2,
+      "correctAfterRetry": true,
+      "prepare": 0,
+      "change": 0,
+      "receipt": 0
+    },
+    {
+      "key": "greeting",
+      "role": "local",
+      "mini": false,
+      "before": {
+        "value": "Рады видеть вас в клубе!",
+        "unsaved": true,
+        "checks": 1
+      },
+      "pending": {
+        "value": "Рады видеть вас в клубе!",
+        "unsaved": true,
+        "checks": 0
+      },
+      "after": {
+        "value": "Добро пожаловать в клуб!",
+        "unsaved": false,
+        "checks": 0
+      },
+      "successNotice": "Приветствие сохранено.",
+      "sameReceipt": true,
+      "mutations": 1,
+      "checks": 1,
+      "writesAfterEdit": 0,
+      "readForms": 2,
+      "lost": true
+    },
+    {
+      "key": "greeting",
+      "role": "owner",
+      "mini": true,
+      "before": {
+        "value": "Рады видеть вас в клубе!",
+        "unsaved": true,
+        "checks": 1
+      },
+      "pending": {
+        "value": "Рады видеть вас в клубе!",
+        "unsaved": true,
+        "checks": 0
+      },
+      "after": {
+        "value": "Добро пожаловать в клуб!",
+        "unsaved": false,
+        "checks": 0
+      },
+      "successNotice": "Приветствие сохранено.",
+      "sameReceipt": true,
+      "mutations": 1,
+      "checks": 1,
+      "writesAfterEdit": 0,
+      "readForms": 2,
+      "lost": true
+    },
+    {
+      "key": "hours",
+      "role": "local",
+      "mini": false,
+      "before": {
+        "value": "22:30",
+        "unsaved": true,
+        "checks": 1
+      },
+      "pending": {
+        "value": "22:30",
+        "unsaved": true,
+        "checks": 0
+      },
+      "after": {
+        "value": "21:00",
+        "unsaved": false,
+        "checks": 0
+      },
+      "successNotice": "Тихие часы обновлены.",
+      "sameReceipt": true,
+      "mutations": 1,
+      "checks": 1,
+      "writesAfterEdit": 0,
+      "readForms": 2,
+      "lost": true
+    },
+    {
+      "key": "hours",
+      "role": "owner",
+      "mini": true,
+      "before": {
+        "value": "22:30",
+        "unsaved": true,
+        "checks": 1
+      },
+      "pending": {
+        "value": "22:30",
+        "unsaved": true,
+        "checks": 0
+      },
+      "after": {
+        "value": "21:00",
+        "unsaved": false,
+        "checks": 0
+      },
+      "successNotice": "Тихие часы обновлены.",
+      "sameReceipt": true,
+      "mutations": 1,
+      "checks": 1,
+      "writesAfterEdit": 0,
+      "readForms": 2,
+      "lost": true
+    },
+    {
+      "key": "passport",
+      "role": "local",
+      "mini": false,
+      "before": {
+        "value": "Встречаемся в парке.",
+        "unsaved": true,
+        "checks": 1
+      },
+      "pending": {
+        "value": "Встречаемся в парке.",
+        "unsaved": true,
+        "checks": 0
+      },
+      "after": {
+        "value": "Встречаемся в парке.",
+        "unsaved": true,
+        "checks": 0
+      },
+      "successNotice": "Раздел паспорта сохранён.",
+      "sameReceipt": true,
+      "mutations": 1,
+      "checks": 1,
+      "writesAfterEdit": 0,
+      "readForms": 2,
+      "lost": false
+    },
+    {
+      "key": "passport",
+      "role": "owner",
+      "mini": true,
+      "before": {
+        "value": "Встречаемся в парке.",
+        "unsaved": true,
+        "checks": 1
+      },
+      "pending": {
+        "value": "Встречаемся в парке.",
+        "unsaved": true,
+        "checks": 0
+      },
+      "after": {
+        "value": "Встречаемся в парке.",
+        "unsaved": true,
+        "checks": 0
+      },
+      "successNotice": "Раздел паспорта сохранён.",
+      "sameReceipt": true,
+      "mutations": 1,
+      "checks": 1,
+      "writesAfterEdit": 0,
+      "readForms": 2,
+      "lost": false
+    },
+    {
+      "key": "questions",
+      "role": "local",
+      "mini": false,
+      "before": {
+        "value": "Какой фильм вы смотрели?",
+        "unsaved": true,
+        "checks": 1
+      },
+      "pending": {
+        "value": "Какой фильм вы смотрели?",
+        "unsaved": true,
+        "checks": 0
+      },
+      "after": {
+        "value": "Какие книги читаете?",
+        "unsaved": false,
+        "checks": 0
+      },
+      "successNotice": "Вопросы анкеты сохранены.",
+      "sameReceipt": true,
+      "mutations": 1,
+      "checks": 1,
+      "writesAfterEdit": 0,
+      "readForms": 2,
+      "lost": true
+    },
+    {
+      "key": "questions",
+      "role": "owner",
+      "mini": true,
+      "before": {
+        "value": "Какой фильм вы смотрели?",
+        "unsaved": true,
+        "checks": 1
+      },
+      "pending": {
+        "value": "Какой фильм вы смотрели?",
+        "unsaved": true,
+        "checks": 0
+      },
+      "after": {
+        "value": "Какие книги читаете?",
+        "unsaved": false,
+        "checks": 0
+      },
+      "successNotice": "Вопросы анкеты сохранены.",
+      "sameReceipt": true,
+      "mutations": 1,
+      "checks": 1,
+      "writesAfterEdit": 0,
+      "readForms": 2,
+      "lost": true
+    },
+    {
+      "id": "offline",
+      "role": "local",
+      "mini": false,
+      "before": [
+        "Где собираемся в пятницу?",
+        "Кафе\nОфис"
+      ],
+      "hiddenDuringError": true,
+      "reopened": [
+        "",
+        ""
+      ],
+      "dialogs": 0,
+      "watchReads": 5,
+      "repeats": 2,
+      "prepare": 0,
+      "change": 0,
+      "receipt": 0
+    },
+    {
+      "id": "offline",
+      "role": "owner",
+      "mini": true,
+      "before": [
+        "Где собираемся в пятницу?",
+        "Кафе\nОфис"
+      ],
+      "hiddenDuringError": true,
+      "reopened": [
+        "",
+        ""
+      ],
+      "dialogs": 0,
+      "watchReads": 6,
+      "repeats": 2,
+      "prepare": 0,
+      "change": 0,
+      "receipt": 0
+    },
+    {
+      "id": "offlineR",
+      "role": "local",
+      "mini": false,
+      "before": [
+        "Принести проектор",
+        "2032-08-07T12:00"
+      ],
+      "hiddenDuringError": true,
+      "reopened": [
+        "",
+        ""
+      ],
+      "dialogs": 0,
+      "watchReads": 2,
+      "repeats": 2,
+      "prepare": 0,
+      "change": 0,
+      "receipt": 0
+    },
+    {
+      "id": "offlineR",
+      "role": "owner",
+      "mini": true,
+      "before": [
+        "Принести проектор",
+        "2032-08-07T12:00"
+      ],
+      "hiddenDuringError": true,
+      "reopened": [
+        "",
+        ""
+      ],
+      "dialogs": 0,
+      "watchReads": 2,
+      "repeats": 2,
+      "prepare": 0,
+      "change": 0,
+      "receipt": 0
+    },
+    {
+      "id": "refusal",
+      "role": "local",
+      "mini": false,
+      "selected": 1,
+      "pending": [
+        "Публикация №2 не подтверждена.\nСверить публикацию №2"
+      ],
+      "after": [
+        "VK отклонил действие.",
+        "Публикация №2 не подтверждена.\nСверить публикацию №2"
+      ],
+      "identified": false,
+      "correctReceipt": true,
+      "otherSucceeded": true,
+      "prepare": 2,
+      "change": 2,
+      "receipt": 2
+    },
+    {
+      "id": "refusal",
+      "role": "owner",
+      "mini": true,
+      "selected": 2,
+      "pending": [
+        "Публикация №1 не подтверждена.\nСверить публикацию №1"
+      ],
+      "after": [
+        "VK отклонил действие.",
+        "Публикация №1 не подтверждена.\nСверить публикацию №1"
+      ],
+      "identified": false,
+      "correctReceipt": true,
+      "otherSucceeded": true,
+      "prepare": 2,
+      "change": 2,
+      "receipt": 2
+    },
+    {
+      "id": "cancel",
+      "role": "local",
+      "mini": true,
+      "filtered": [
+        {
+          "text": "Отмена не подтвержденаСверить отмену",
+          "ariaLabel": null,
+          "ariaDesc": null
+        },
+        {
+          "text": "Отмена не подтвержденаНе удалось получить ответ. Проверьте результат перед повтором.Сверить отмену",
+          "ariaLabel": null,
+          "ariaDesc": null
+        }
+      ],
+      "labels": [
+        "- button \"Сверить отмену\"",
+        "- button \"Сверить отмену\""
+      ],
+      "correctlyMatchedWhenVisible": true,
+      "prepare": 2,
+      "change": 2,
+      "receipt": 1
+    },
+    {
+      "id": "cancel",
+      "role": "owner",
+      "mini": false,
+      "filtered": [
+        {
+          "text": "Отмена не подтвержденаСверить отмену",
+          "ariaLabel": null,
+          "ariaDesc": null
+        },
+        {
+          "text": "Отмена не подтвержденаНе удалось получить ответ. Проверьте результат перед повтором.Сверить отмену",
+          "ariaLabel": null,
+          "ariaDesc": null
+        }
+      ],
+      "labels": [
+        "- button \"Сверить отмену\"",
+        "- button \"Сверить отмену\""
+      ],
+      "correctlyMatchedWhenVisible": true,
+      "prepare": 2,
+      "change": 2,
+      "receipt": 1
+    },
+    {
+      "id": "failure",
+      "role": "local",
+      "mini": true,
+      "before": [
+        "Где собираемся в пятницу?",
+        "Кафе\nОфис"
+      ],
+      "hiddenDuringError": true,
+      "reopened": [
+        "",
+        ""
+      ],
+      "dialogs": 0,
+      "watchReads": 7,
+      "repeats": 2,
+      "prepare": 0,
+      "change": 0,
+      "receipt": 0
+    },
+    {
+      "id": "failure",
+      "role": "owner",
+      "mini": false,
+      "before": [
+        "Где собираемся в пятницу?",
+        "Кафе\nОфис"
+      ],
+      "hiddenDuringError": true,
+      "reopened": [
+        "",
+        ""
+      ],
+      "dialogs": 0,
+      "watchReads": 7,
+      "repeats": 2,
+      "prepare": 0,
+      "change": 0,
+      "receipt": 0
+    },
+    {
+      "id": "failureR",
+      "role": "local",
+      "mini": true,
+      "before": [
+        "Принести проектор",
+        "2032-08-07T12:00"
+      ],
+      "hiddenDuringError": true,
+      "reopened": [
+        "",
+        ""
+      ],
+      "dialogs": 0,
+      "watchReads": 3,
+      "repeats": 2,
+      "prepare": 0,
+      "change": 0,
+      "receipt": 0
+    },
+    {
+      "id": "failureR",
+      "role": "owner",
+      "mini": false,
+      "before": [
+        "Принести проектор",
+        "2032-08-07T12:00"
+      ],
+      "hiddenDuringError": true,
+      "reopened": [
+        "",
+        ""
+      ],
+      "dialogs": 0,
+      "watchReads": 3,
+      "repeats": 2,
+      "prepare": 0,
+      "change": 0,
+      "receipt": 0
+    },
+    {
+      "id": "filter",
+      "role": "local",
+      "mini": true,
+      "pending": "Показать\nЗавершённые\nПоказать\nНовый опрос\n\nЗагружаем опросы…",
+      "after": [
+        "Не удалось обновить настройки. Показаны данные последней успешной загрузки.",
+        "Загружаем опросы…"
+      ],
+      "beforeRetry": {
+        "disabledNewPoll": true,
+        "oldLoading": true,
+        "closedRequests": 1
+      },
+      "stableAfter2900ms": true,
+      "closedReadsAfterRetry": 2,
+      "correctAfterRetry": true,
+      "prepare": 0,
+      "change": 0,
+      "receipt": 0
+    },
+    {
+      "id": "filter",
+      "role": "owner",
+      "mini": false,
+      "pending": "Показать\nЗавершённые\nПоказать\nНовый опрос\n\nЗагружаем опросы…",
+      "after": [
+        "Не удалось обновить настройки. Показаны данные последней успешной загрузки.",
+        "Загружаем опросы…"
+      ],
+      "beforeRetry": {
+        "disabledNewPoll": true,
+        "oldLoading": true,
+        "closedRequests": 1
+      },
+      "stableAfter2900ms": true,
+      "closedReadsAfterRetry": 2,
+      "correctAfterRetry": true,
+      "prepare": 0,
+      "change": 0,
+      "receipt": 0
+    },
+    {
+      "key": "greeting",
+      "role": "local",
+      "mini": true,
+      "before": {
+        "value": "Рады видеть вас в клубе!",
+        "unsaved": true,
+        "checks": 1
+      },
+      "pending": {
+        "value": "Рады видеть вас в клубе!",
+        "unsaved": true,
+        "checks": 0
+      },
+      "after": {
+        "value": "Добро пожаловать в клуб!",
+        "unsaved": false,
+        "checks": 0
+      },
+      "successNotice": "Приветствие сохранено.",
+      "sameReceipt": true,
+      "mutations": 1,
+      "checks": 1,
+      "writesAfterEdit": 0,
+      "readForms": 2,
+      "lost": true
+    },
+    {
+      "key": "greeting",
+      "role": "owner",
+      "mini": false,
+      "before": {
+        "value": "Рады видеть вас в клубе!",
+        "unsaved": true,
+        "checks": 1
+      },
+      "pending": {
+        "value": "Рады видеть вас в клубе!",
+        "unsaved": true,
+        "checks": 0
+      },
+      "after": {
+        "value": "Добро пожаловать в клуб!",
+        "unsaved": false,
+        "checks": 0
+      },
+      "successNotice": "Приветствие сохранено.",
+      "sameReceipt": true,
+      "mutations": 1,
+      "checks": 1,
+      "writesAfterEdit": 0,
+      "readForms": 2,
+      "lost": true
+    },
+    {
+      "key": "hours",
+      "role": "local",
+      "mini": true,
+      "before": {
+        "value": "22:30",
+        "unsaved": true,
+        "checks": 1
+      },
+      "pending": {
+        "value": "22:30",
+        "unsaved": true,
+        "checks": 0
+      },
+      "after": {
+        "value": "21:00",
+        "unsaved": false,
+        "checks": 0
+      },
+      "successNotice": "Тихие часы обновлены.",
+      "sameReceipt": true,
+      "mutations": 1,
+      "checks": 1,
+      "writesAfterEdit": 0,
+      "readForms": 2,
+      "lost": true
+    },
+    {
+      "key": "hours",
+      "role": "owner",
+      "mini": false,
+      "before": {
+        "value": "22:30",
+        "unsaved": true,
+        "checks": 1
+      },
+      "pending": {
+        "value": "22:30",
+        "unsaved": true,
+        "checks": 0
+      },
+      "after": {
+        "value": "21:00",
+        "unsaved": false,
+        "checks": 0
+      },
+      "successNotice": "Тихие часы обновлены.",
+      "sameReceipt": true,
+      "mutations": 1,
+      "checks": 1,
+      "writesAfterEdit": 0,
+      "readForms": 2,
+      "lost": true
+    },
+    {
+      "key": "passport",
+      "role": "local",
+      "mini": true,
+      "before": {
+        "value": "Встречаемся в парке.",
+        "unsaved": true,
+        "checks": 1
+      },
+      "pending": {
+        "value": "Встречаемся в парке.",
+        "unsaved": true,
+        "checks": 0
+      },
+      "after": {
+        "value": "Встречаемся в парке.",
+        "unsaved": true,
+        "checks": 0
+      },
+      "successNotice": "Раздел паспорта сохранён.",
+      "sameReceipt": true,
+      "mutations": 1,
+      "checks": 1,
+      "writesAfterEdit": 0,
+      "readForms": 2,
+      "lost": false
+    },
+    {
+      "key": "passport",
+      "role": "owner",
+      "mini": false,
+      "before": {
+        "value": "Встречаемся в парке.",
+        "unsaved": true,
+        "checks": 1
+      },
+      "pending": {
+        "value": "Встречаемся в парке.",
+        "unsaved": true,
+        "checks": 0
+      },
+      "after": {
+        "value": "Встречаемся в парке.",
+        "unsaved": true,
+        "checks": 0
+      },
+      "successNotice": "Раздел паспорта сохранён.",
+      "sameReceipt": true,
+      "mutations": 1,
+      "checks": 1,
+      "writesAfterEdit": 0,
+      "readForms": 2,
+      "lost": false
+    },
+    {
+      "key": "questions",
+      "role": "local",
+      "mini": true,
+      "before": {
+        "value": "Какой фильм вы смотрели?",
+        "unsaved": true,
+        "checks": 1
+      },
+      "pending": {
+        "value": "Какой фильм вы смотрели?",
+        "unsaved": true,
+        "checks": 0
+      },
+      "after": {
+        "value": "Какие книги читаете?",
+        "unsaved": false,
+        "checks": 0
+      },
+      "successNotice": "Вопросы анкеты сохранены.",
+      "sameReceipt": true,
+      "mutations": 1,
+      "checks": 1,
+      "writesAfterEdit": 0,
+      "readForms": 2,
+      "lost": true
+    },
+    {
+      "key": "questions",
+      "role": "owner",
+      "mini": false,
+      "before": {
+        "value": "Какой фильм вы смотрели?",
+        "unsaved": true,
+        "checks": 1
+      },
+      "pending": {
+        "value": "Какой фильм вы смотрели?",
+        "unsaved": true,
+        "checks": 0
+      },
+      "after": {
+        "value": "Какие книги читаете?",
+        "unsaved": false,
+        "checks": 0
+      },
+      "successNotice": "Вопросы анкеты сохранены.",
+      "sameReceipt": true,
+      "mutations": 1,
+      "checks": 1,
+      "writesAfterEdit": 0,
+      "readForms": 2,
+      "lost": true
+    },
+    {
+      "id": "offline",
+      "role": "local",
+      "mini": true,
+      "before": [
+        "Где собираемся в пятницу?",
+        "Кафе\nОфис"
+      ],
+      "hiddenDuringError": true,
+      "reopened": [
+        "",
+        ""
+      ],
+      "dialogs": 0,
+      "watchReads": 6,
+      "repeats": 2,
+      "prepare": 0,
+      "change": 0,
+      "receipt": 0
+    },
+    {
+      "id": "offline",
+      "role": "owner",
+      "mini": false,
+      "before": [
+        "Где собираемся в пятницу?",
+        "Кафе\nОфис"
+      ],
+      "hiddenDuringError": true,
+      "reopened": [
+        "",
+        ""
+      ],
+      "dialogs": 0,
+      "watchReads": 6,
+      "repeats": 2,
+      "prepare": 0,
+      "change": 0,
+      "receipt": 0
+    },
+    {
+      "id": "offlineR",
+      "role": "local",
+      "mini": true,
+      "before": [
+        "Принести проектор",
+        "2032-08-07T12:00"
+      ],
+      "hiddenDuringError": true,
+      "reopened": [
+        "",
+        ""
+      ],
+      "dialogs": 0,
+      "watchReads": 2,
+      "repeats": 2,
+      "prepare": 0,
+      "change": 0,
+      "receipt": 0
+    },
+    {
+      "id": "offlineR",
+      "role": "owner",
+      "mini": false,
+      "before": [
+        "Принести проектор",
+        "2032-08-07T12:00"
+      ],
+      "hiddenDuringError": true,
+      "reopened": [
+        "",
+        ""
+      ],
+      "dialogs": 0,
+      "watchReads": 2,
+      "repeats": 2,
+      "prepare": 0,
+      "change": 0,
+      "receipt": 0
+    },
+    {
+      "id": "refusal",
+      "role": "local",
+      "mini": true,
+      "selected": 1,
+      "pending": [
+        "Публикация №2 не подтверждена.\nСверить публикацию №2"
+      ],
+      "after": [
+        "VK отклонил действие.",
+        "Публикация №2 не подтверждена.\nСверить публикацию №2"
+      ],
+      "identified": false,
+      "correctReceipt": true,
+      "otherSucceeded": true,
+      "prepare": 2,
+      "change": 2,
+      "receipt": 2
+    },
+    {
+      "id": "refusal",
+      "role": "owner",
+      "mini": false,
+      "selected": 2,
+      "pending": [
+        "Публикация №1 не подтверждена.\nСверить публикацию №1"
+      ],
+      "after": [
+        "VK отклонил действие.",
+        "Публикация №1 не подтверждена.\nСверить публикацию №1"
+      ],
+      "identified": false,
+      "correctReceipt": true,
+      "otherSucceeded": true,
+      "prepare": 2,
+      "change": 2,
+      "receipt": 2
+    }
+  ],
+  "Повтор пройденных сценариев": "Основной проход для local на сайте, для owner в имитации Mini Apps. Измерения focus дополнительно на 568×320 в обоих клиентах. В отчётах kept проверяет переключатель периодов, выбор показателя, график, сводку, таблицу. При hidden=true даты прочитаны из скрытого блока.",
+  "Контроль": {
+    "assign-local": {
+      "prepare": 1,
+      "change": 1,
+      "receipt": 1,
+      "sameRequest": true,
+      "fieldsKept": 2,
+      "steps": 11,
+      "first": {
+        "top": 247.203125,
+        "bottom": 287.203125,
+        "header": 70,
+        "edge": 4,
+        "style": "solid",
+        "hit": true,
+        "full": true,
+        "focus": true,
+        "overflow": false
+      },
+      "again": {
+        "top": 247.203125,
+        "bottom": 287.203125,
+        "header": 70,
+        "edge": 4,
+        "style": "solid",
+        "hit": true,
+        "full": true,
+        "focus": true,
+        "overflow": false
+      },
+      "action": "Enter"
+    },
+    "cancel-local": {
+      "prepare": 1,
+      "change": 1,
+      "receipt": 1,
+      "sameRequest": true,
+      "direction": "group → mine → group",
+      "reload": true,
+      "otherEnabled": true,
+      "cleared": true
+    },
+    "cancel-local-rev": {
+      "prepare": 1,
+      "change": 1,
+      "receipt": 1,
+      "sameRequest": true,
+      "direction": "mine → group → mine",
+      "reload": true,
+      "otherEnabled": true,
+      "cleared": true
+    },
+    "passport-local": {
+      "retryPositions": [
+        {
+          "top": 14,
+          "bottom": 54,
+          "hit": true
+        },
+        {
+          "top": 14,
+          "bottom": 54,
+          "hit": true
+        },
+        {
+          "top": 14,
+          "bottom": 54,
+          "hit": true
+        },
+        {
+          "top": 14,
+          "bottom": 54,
+          "hit": true
+        }
+      ],
+      "dialogRestored": false,
+      "hiddenOnBoth": true,
+      "recoveredAfter": [
+        "offline",
+        "503"
+      ],
+      "conflict": "compare",
+      "changes": 0,
+      "controlsReads": 5
+    },
+    "polls-local": {
+      "publicationChanges": 2,
+      "receiptOrder": [
+        1,
+        2
+      ],
+      "confirmedByOriginalId": true,
+      "otherNumberStable": true,
+      "independentLift": 1,
+      "correctPerson": true,
+      "sensitiveFieldsStored": false
+    },
+    "report-local-1": {
+      "enters": 1,
+      "retryReads": 1,
+      "views": [
+        {
+          "state": "today",
+          "kept": [
+            true,
+            true,
+            true,
+            true,
+            true
+          ],
+          "height": 1534,
+          "busy": "false",
+          "hidden": false,
+          "period": "Сегодня",
+          "metric": "quota",
+          "focus": "Работа Пенька",
+          "y": 0,
+          "dates": "23 декабря 2026 г. — 23 декабря в 10:30 UTC",
+          "loading": null,
+          "weekReads": 0
+        },
+        {
+          "state": "503",
+          "kept": [
+            true,
+            true,
+            true,
+            true,
+            true
+          ],
+          "height": 1534,
+          "busy": "false",
+          "hidden": true,
+          "period": "Неделя",
+          "metric": "quota",
+          "focus": "Повторить",
+          "y": 0,
+          "dates": "23 декабря 2026 г. — 23 декабря в 10:30 UTC",
+          "loading": null,
+          "weekReads": 1
+        },
+        {
+          "state": "pending",
+          "kept": [
+            true,
+            true,
+            true,
+            true,
+            true
+          ],
+          "height": 1534,
+          "busy": "true",
+          "hidden": true,
+          "period": "Неделя",
+          "metric": "quota",
+          "focus": "body",
+          "y": 0,
+          "dates": "23 декабря 2026 г. — 23 декабря в 10:30 UTC",
+          "loading": "Загружаем отчёт за неделю…",
+          "weekReads": 2
+        },
+        {
+          "state": "restored",
+          "kept": [
+            true,
+            true,
+            true,
+            true,
+            true
+          ],
+          "height": 1534,
+          "busy": "false",
+          "hidden": false,
+          "period": "Неделя",
+          "metric": "quota",
+          "focus": "Неделя",
+          "y": 0,
+          "dates": "21 декабря 2026 г. — 23 декабря в 10:30 UTC",
+          "loading": null,
+          "weekReads": 2
+        }
+      ]
+    },
+    "report-local-2": {
+      "enters": 2,
+      "retryReads": 1,
+      "views": [
+        {
+          "state": "today",
+          "kept": [
+            true,
+            true,
+            true,
+            true,
+            true
+          ],
+          "height": 1534,
+          "busy": "false",
+          "hidden": false,
+          "period": "Сегодня",
+          "metric": "quota",
+          "focus": "Работа Пенька",
+          "y": 0,
+          "dates": "23 декабря 2026 г. — 23 декабря в 10:30 UTC",
+          "loading": null,
+          "weekReads": 0
+        },
+        {
+          "state": "503",
+          "kept": [
+            true,
+            true,
+            true,
+            true,
+            true
+          ],
+          "height": 1534,
+          "busy": "false",
+          "hidden": true,
+          "period": "Неделя",
+          "metric": "quota",
+          "focus": "Повторить",
+          "y": 0,
+          "dates": "23 декабря 2026 г. — 23 декабря в 10:30 UTC",
+          "loading": null,
+          "weekReads": 1
+        },
+        {
+          "state": "pending",
+          "kept": [
+            true,
+            true,
+            true,
+            true,
+            true
+          ],
+          "height": 1534,
+          "busy": "true",
+          "hidden": true,
+          "period": "Неделя",
+          "metric": "quota",
+          "focus": "body",
+          "y": 0,
+          "dates": "23 декабря 2026 г. — 23 декабря в 10:30 UTC",
+          "loading": "Загружаем отчёт за неделю…",
+          "weekReads": 2
+        },
+        {
+          "state": "restored",
+          "kept": [
+            true,
+            true,
+            true,
+            true,
+            true
+          ],
+          "height": 1534,
+          "busy": "false",
+          "hidden": false,
+          "period": "Неделя",
+          "metric": "quota",
+          "focus": "Неделя",
+          "y": 0,
+          "dates": "21 декабря 2026 г. — 23 декабря в 10:30 UTC",
+          "loading": null,
+          "weekReads": 2
+        },
+        {
+          "state": "month-pending",
+          "kept": [
+            true,
+            true,
+            true,
+            true,
+            true
+          ],
+          "height": 1534,
+          "busy": "true",
+          "hidden": true,
+          "period": "Месяц",
+          "metric": "quota",
+          "focus": "Месяц",
+          "y": 0,
+          "dates": "21 декабря 2026 г. — 23 декабря в 10:30 UTC",
+          "loading": "Загружаем отчёт за месяц…",
+          "weekReads": 2
+        },
+        {
+          "state": "month",
+          "kept": [
+            true,
+            true,
+            true,
+            true,
+            true
+          ],
+          "height": 1534,
+          "busy": "false",
+          "hidden": false,
+          "period": "Месяц",
+          "metric": "quota",
+          "focus": "Месяц",
+          "y": 0,
+          "dates": "1 декабря 2026 г. — 23 декабря в 10:30 UTC",
+          "loading": null,
+          "weekReads": 2
+        },
+        {
+          "state": "year-pending",
+          "kept": [
+            true,
+            true,
+            true,
+            true,
+            true
+          ],
+          "height": 1534,
+          "busy": "true",
+          "hidden": true,
+          "period": "Год",
+          "metric": "quota",
+          "focus": "Год",
+          "y": 0,
+          "dates": "1 декабря 2026 г. — 23 декабря в 10:30 UTC",
+          "loading": "Загружаем отчёт за год…",
+          "weekReads": 2
+        },
+        {
+          "state": "year",
+          "kept": [
+            true,
+            true,
+            true,
+            true,
+            true
+          ],
+          "height": 1534,
+          "busy": "false",
+          "hidden": false,
+          "period": "Год",
+          "metric": "quota",
+          "focus": "Год",
+          "y": 0,
+          "dates": "1 января 2026 г. — 23 декабря в 10:30 UTC",
+          "loading": null,
+          "weekReads": 2
+        },
+        {
+          "state": "today-pending",
+          "kept": [
+            true,
+            true,
+            true,
+            true,
+            true
+          ],
+          "height": 1534,
+          "busy": "true",
+          "hidden": true,
+          "period": "Сегодня",
+          "metric": "quota",
+          "focus": "Сегодня",
+          "y": 0,
+          "dates": "1 января 2026 г. — 23 декабря в 10:30 UTC",
+          "loading": "Загружаем отчёт за сегодня…",
+          "weekReads": 2
+        },
+        {
+          "state": "today",
+          "kept": [
+            true,
+            true,
+            true,
+            true,
+            true
+          ],
+          "height": 1534,
+          "busy": "false",
+          "hidden": false,
+          "period": "Сегодня",
+          "metric": "quota",
+          "focus": "Сегодня",
+          "y": 0,
+          "dates": "23 декабря 2026 г. — 23 декабря в 10:30 UTC",
+          "loading": null,
+          "weekReads": 2
+        },
+        {
+          "state": "late-month",
+          "kept": [
+            true,
+            true,
+            true,
+            true,
+            true
+          ],
+          "height": 1534,
+          "busy": "false",
+          "hidden": false,
+          "period": "Неделя",
+          "metric": "quota",
+          "focus": "Неделя",
+          "y": 0,
+          "dates": "21 декабря 2026 г. — 23 декабря в 10:30 UTC",
+          "loading": null,
+          "weekReads": 3
+        }
+      ]
+    },
+    "revoke-local": {
+      "hiddenAfterMs": 9758,
+      "screen": "Мои беседы",
+      "namesVisible": false,
+      "changes": 0
+    },
+    "first-local": {
+      "guardReply": 200,
+      "versionChanged": true,
+      "fields": {
+        "before": 0,
+        "waiting": 0,
+        "after": 0
+      },
+      "imageRequests": 0,
+      "checks": 1,
+      "heading": "Участники",
+      "changes": 0
+    },
+    "rights-local": {
+      "targetCorrect": true,
+      "focusBackToCard": true,
+      "writes": 0
+    },
+    "focus-local-mini-125": {
+      "prepare": 1,
+      "change": 1,
+      "receipt": 1,
+      "sameRequest": true,
+      "fieldsKept": 2,
+      "steps": 11,
+      "first": {
+        "top": 177.9375,
+        "bottom": 220.5625,
+        "header": 169.890625,
+        "edge": 4,
+        "style": "solid",
+        "hit": true,
+        "full": true,
+        "focus": true,
+        "overflow": false
+      },
+      "again": {
+        "top": 177.9375,
+        "bottom": 220.5625,
+        "header": 169.890625,
+        "edge": 4,
+        "style": "solid",
+        "hit": true,
+        "full": true,
+        "focus": true,
+        "overflow": false
+      },
+      "action": "touch"
+    },
+    "focus-local-mini-100": {
+      "prepare": 1,
+      "change": 1,
+      "receipt": 1,
+      "sameRequest": true,
+      "fieldsKept": 2,
+      "steps": 11,
+      "first": {
+        "top": 124.03125,
+        "bottom": 164.03125,
+        "header": 105,
+        "edge": 4,
+        "style": "solid",
+        "hit": true,
+        "full": true,
+        "focus": true,
+        "overflow": false
+      },
+      "again": {
+        "top": 124.03125,
+        "bottom": 164.03125,
+        "header": 105,
+        "edge": 4,
+        "style": "solid",
+        "hit": true,
+        "full": true,
+        "focus": true,
+        "overflow": false
+      },
+      "action": "touch"
+    },
+    "focus-local-site-125": {
+      "prepare": 1,
+      "change": 1,
+      "receipt": 1,
+      "sameRequest": true,
+      "fieldsKept": 2,
+      "steps": 11,
+      "first": {
+        "top": 145.9375,
+        "bottom": 188.5625,
+        "header": 125.890625,
+        "edge": 4,
+        "style": "solid",
+        "hit": true,
+        "full": true,
+        "focus": true,
+        "overflow": false
+      },
+      "again": {
+        "top": 145.9375,
+        "bottom": 188.5625,
+        "header": 125.890625,
+        "edge": 4,
+        "style": "solid",
+        "hit": true,
+        "full": true,
+        "focus": true,
+        "overflow": false
+      },
+      "action": "Enter"
+    },
+    "focus-local-site-100": {
+      "prepare": 1,
+      "change": 1,
+      "receipt": 1,
+      "sameRequest": true,
+      "fieldsKept": 2,
+      "steps": 11,
+      "first": {
+        "top": 109.03125,
+        "bottom": 149.03125,
+        "header": 62,
+        "edge": 4,
+        "style": "solid",
+        "hit": true,
+        "full": true,
+        "focus": true,
+        "overflow": false
+      },
+      "again": {
+        "top": 109.03125,
+        "bottom": 149.03125,
+        "header": 62,
+        "edge": 4,
+        "style": "solid",
+        "hit": true,
+        "full": true,
+        "focus": true,
+        "overflow": false
+      },
+      "action": "Enter"
+    },
+    "assign-owner": {
+      "prepare": 1,
+      "change": 1,
+      "receipt": 1,
+      "sameRequest": true,
+      "fieldsKept": 2,
+      "steps": 11,
+      "first": {
+        "top": 332.09375,
+        "bottom": 372.09375,
+        "header": 160.03125,
+        "edge": 4,
+        "style": "solid",
+        "hit": true,
+        "full": true,
+        "focus": true,
+        "overflow": false
+      },
+      "again": {
+        "top": 332.09375,
+        "bottom": 372.09375,
+        "header": 160.03125,
+        "edge": 4,
+        "style": "solid",
+        "hit": true,
+        "full": true,
+        "focus": true,
+        "overflow": false
+      },
+      "action": "touch"
+    },
+    "cancel-owner": {
+      "prepare": 1,
+      "change": 1,
+      "receipt": 1,
+      "sameRequest": true,
+      "direction": "group → mine → group",
+      "reload": false,
+      "otherEnabled": true,
+      "cleared": true
+    },
+    "cancel-owner-rev": {
+      "prepare": 1,
+      "change": 1,
+      "receipt": 1,
+      "sameRequest": true,
+      "direction": "mine → group → mine",
+      "reload": false,
+      "otherEnabled": true,
+      "cleared": true
+    },
+    "passport-owner": {
+      "retryPositions": [
+        {
+          "top": 58,
+          "bottom": 98,
+          "hit": true
+        },
+        {
+          "top": 58,
+          "bottom": 98,
+          "hit": true
+        },
+        {
+          "top": 58,
+          "bottom": 98,
+          "hit": true
+        },
+        {
+          "top": 58,
+          "bottom": 98,
+          "hit": true
+        }
+      ],
+      "dialogRestored": false,
+      "hiddenOnBoth": true,
+      "recoveredAfter": [
+        "offline",
+        "503"
+      ],
+      "conflict": "compare",
+      "changes": 0,
+      "controlsReads": 5
+    },
+    "polls-owner": {
+      "publicationChanges": 2,
+      "receiptOrder": [
+        2,
+        1
+      ],
+      "confirmedByOriginalId": true,
+      "otherNumberStable": true,
+      "independentLift": 1,
+      "correctPerson": true,
+      "sensitiveFieldsStored": false
+    },
+    "report-owner-1": {
+      "enters": 1,
+      "retryReads": 1,
+      "views": [
+        {
+          "state": "today",
+          "kept": [
+            true,
+            true,
+            true,
+            true,
+            true
+          ],
+          "height": 2096,
+          "busy": "false",
+          "hidden": false,
+          "period": "Сегодня",
+          "metric": "quota",
+          "focus": "Работа Пенька",
+          "y": 0,
+          "dates": "23 декабря 2026 г. — 23 декабря в 10:30 UTC",
+          "loading": null,
+          "weekReads": 0
+        },
+        {
+          "state": "503",
+          "kept": [
+            true,
+            true,
+            true,
+            true,
+            true
+          ],
+          "height": 2096,
+          "busy": "false",
+          "hidden": true,
+          "period": "Неделя",
+          "metric": "quota",
+          "focus": "Повторить",
+          "y": 0,
+          "dates": "23 декабря 2026 г. — 23 декабря в 10:30 UTC",
+          "loading": null,
+          "weekReads": 1
+        },
+        {
+          "state": "pending",
+          "kept": [
+            true,
+            true,
+            true,
+            true,
+            true
+          ],
+          "height": 2096,
+          "busy": "true",
+          "hidden": true,
+          "period": "Неделя",
+          "metric": "quota",
+          "focus": "body",
+          "y": 0,
+          "dates": "23 декабря 2026 г. — 23 декабря в 10:30 UTC",
+          "loading": "Загружаем отчёт за неделю…",
+          "weekReads": 2
+        },
+        {
+          "state": "restored",
+          "kept": [
+            true,
+            true,
+            true,
+            true,
+            true
+          ],
+          "height": 2096,
+          "busy": "false",
+          "hidden": false,
+          "period": "Неделя",
+          "metric": "quota",
+          "focus": "Неделя",
+          "y": 0,
+          "dates": "21 декабря 2026 г. — 23 декабря в 10:30 UTC",
+          "loading": null,
+          "weekReads": 2
+        }
+      ]
+    },
+    "report-owner-2": {
+      "enters": 2,
+      "retryReads": 1,
+      "views": [
+        {
+          "state": "today",
+          "kept": [
+            true,
+            true,
+            true,
+            true,
+            true
+          ],
+          "height": 2096,
+          "busy": "false",
+          "hidden": false,
+          "period": "Сегодня",
+          "metric": "quota",
+          "focus": "Работа Пенька",
+          "y": 0,
+          "dates": "23 декабря 2026 г. — 23 декабря в 10:30 UTC",
+          "loading": null,
+          "weekReads": 0
+        },
+        {
+          "state": "503",
+          "kept": [
+            true,
+            true,
+            true,
+            true,
+            true
+          ],
+          "height": 2096,
+          "busy": "false",
+          "hidden": true,
+          "period": "Неделя",
+          "metric": "quota",
+          "focus": "Повторить",
+          "y": 0,
+          "dates": "23 декабря 2026 г. — 23 декабря в 10:30 UTC",
+          "loading": null,
+          "weekReads": 1
+        },
+        {
+          "state": "pending",
+          "kept": [
+            true,
+            true,
+            true,
+            true,
+            true
+          ],
+          "height": 2096,
+          "busy": "true",
+          "hidden": true,
+          "period": "Неделя",
+          "metric": "quota",
+          "focus": "body",
+          "y": 0,
+          "dates": "23 декабря 2026 г. — 23 декабря в 10:30 UTC",
+          "loading": "Загружаем отчёт за неделю…",
+          "weekReads": 2
+        },
+        {
+          "state": "restored",
+          "kept": [
+            true,
+            true,
+            true,
+            true,
+            true
+          ],
+          "height": 2096,
+          "busy": "false",
+          "hidden": false,
+          "period": "Неделя",
+          "metric": "quota",
+          "focus": "Неделя",
+          "y": 0,
+          "dates": "21 декабря 2026 г. — 23 декабря в 10:30 UTC",
+          "loading": null,
+          "weekReads": 2
+        },
+        {
+          "state": "month-pending",
+          "kept": [
+            true,
+            true,
+            true,
+            true,
+            true
+          ],
+          "height": 2096,
+          "busy": "true",
+          "hidden": true,
+          "period": "Месяц",
+          "metric": "quota",
+          "focus": "Месяц",
+          "y": 0,
+          "dates": "21 декабря 2026 г. — 23 декабря в 10:30 UTC",
+          "loading": "Загружаем отчёт за месяц…",
+          "weekReads": 2
+        },
+        {
+          "state": "month",
+          "kept": [
+            true,
+            true,
+            true,
+            true,
+            true
+          ],
+          "height": 2096,
+          "busy": "false",
+          "hidden": false,
+          "period": "Месяц",
+          "metric": "quota",
+          "focus": "Месяц",
+          "y": 0,
+          "dates": "1 декабря 2026 г. — 23 декабря в 10:30 UTC",
+          "loading": null,
+          "weekReads": 2
+        },
+        {
+          "state": "year-pending",
+          "kept": [
+            true,
+            true,
+            true,
+            true,
+            true
+          ],
+          "height": 2096,
+          "busy": "true",
+          "hidden": true,
+          "period": "Год",
+          "metric": "quota",
+          "focus": "Год",
+          "y": 0,
+          "dates": "1 декабря 2026 г. — 23 декабря в 10:30 UTC",
+          "loading": "Загружаем отчёт за год…",
+          "weekReads": 2
+        },
+        {
+          "state": "year",
+          "kept": [
+            true,
+            true,
+            true,
+            true,
+            true
+          ],
+          "height": 2116,
+          "busy": "false",
+          "hidden": false,
+          "period": "Год",
+          "metric": "quota",
+          "focus": "Год",
+          "y": 0,
+          "dates": "1 января 2026 г. — 23 декабря в 10:30 UTC",
+          "loading": null,
+          "weekReads": 2
+        },
+        {
+          "state": "today-pending",
+          "kept": [
+            true,
+            true,
+            true,
+            true,
+            true
+          ],
+          "height": 2116,
+          "busy": "true",
+          "hidden": true,
+          "period": "Сегодня",
+          "metric": "quota",
+          "focus": "Сегодня",
+          "y": 0,
+          "dates": "1 января 2026 г. — 23 декабря в 10:30 UTC",
+          "loading": "Загружаем отчёт за сегодня…",
+          "weekReads": 2
+        },
+        {
+          "state": "today",
+          "kept": [
+            true,
+            true,
+            true,
+            true,
+            true
+          ],
+          "height": 2096,
+          "busy": "false",
+          "hidden": false,
+          "period": "Сегодня",
+          "metric": "quota",
+          "focus": "Сегодня",
+          "y": 0,
+          "dates": "23 декабря 2026 г. — 23 декабря в 10:30 UTC",
+          "loading": null,
+          "weekReads": 2
+        },
+        {
+          "state": "late-month",
+          "kept": [
+            true,
+            true,
+            true,
+            true,
+            true
+          ],
+          "height": 2096,
+          "busy": "false",
+          "hidden": false,
+          "period": "Неделя",
+          "metric": "quota",
+          "focus": "Неделя",
+          "y": 0,
+          "dates": "21 декабря 2026 г. — 23 декабря в 10:30 UTC",
+          "loading": null,
+          "weekReads": 3
+        }
+      ]
+    },
+    "revoke-owner": {
+      "hiddenAfterMs": 9812,
+      "screen": "Нет доступных бесед",
+      "namesVisible": false,
+      "changes": 0
+    },
+    "first-owner": {
+      "guardReply": 403,
+      "versionChanged": false,
+      "fields": {
+        "before": 0,
+        "waiting": 0,
+        "after": 0
+      },
+      "imageRequests": 0,
+      "checks": 1,
+      "heading": "Подключение",
+      "changes": 0
+    },
+    "rights-owner": {
+      "targetCorrect": true,
+      "focusBackToCard": true,
+      "writes": 0
+    },
+    "focus-owner-mini-125": {
+      "prepare": 1,
+      "change": 1,
+      "receipt": 1,
+      "sameRequest": true,
+      "fieldsKept": 2,
+      "steps": 11,
+      "first": {
+        "top": 255.703125,
+        "bottom": 298.328125,
+        "header": 235.65625,
+        "edge": 4,
+        "style": "solid",
+        "hit": true,
+        "full": true,
+        "focus": true,
+        "overflow": false
+      },
+      "again": {
+        "top": 255.703125,
+        "bottom": 298.328125,
+        "header": 235.65625,
+        "edge": 4,
+        "style": "solid",
+        "hit": true,
+        "full": true,
+        "focus": true,
+        "overflow": false
+      },
+      "action": "touch"
+    },
+    "focus-owner-mini-100": {
+      "prepare": 1,
+      "change": 1,
+      "receipt": 1,
+      "sameRequest": true,
+      "fieldsKept": 2,
+      "steps": 11,
+      "first": {
+        "top": 164.0625,
+        "bottom": 204.0625,
+        "header": 160.03125,
+        "edge": 4,
+        "style": "solid",
+        "hit": true,
+        "full": true,
+        "focus": true,
+        "overflow": false
+      },
+      "again": {
+        "top": 164.0625,
+        "bottom": 204.0625,
+        "header": 160.03125,
+        "edge": 4,
+        "style": "solid",
+        "hit": true,
+        "full": true,
+        "focus": true,
+        "overflow": false
+      },
+      "action": "touch"
+    },
+    "focus-owner-site-125": {
+      "prepare": 1,
+      "change": 1,
+      "receipt": 1,
+      "sameRequest": true,
+      "fieldsKept": 2,
+      "steps": 11,
+      "first": {
+        "top": 211.703125,
+        "bottom": 254.328125,
+        "header": 191.65625,
+        "edge": 4,
+        "style": "solid",
+        "hit": true,
+        "full": true,
+        "focus": true,
+        "overflow": false
+      },
+      "again": {
+        "top": 211.703125,
+        "bottom": 254.328125,
+        "header": 191.65625,
+        "edge": 4,
+        "style": "solid",
+        "hit": true,
+        "full": true,
+        "focus": true,
+        "overflow": false
+      },
+      "action": "Enter"
+    },
+    "focus-owner-site-100": {
+      "prepare": 1,
+      "change": 1,
+      "receipt": 1,
+      "sameRequest": true,
+      "fieldsKept": 2,
+      "steps": 11,
+      "first": {
+        "top": 136.0625,
+        "bottom": 176.0625,
+        "header": 116.03125,
+        "edge": 4,
+        "style": "solid",
+        "hit": true,
+        "full": true,
+        "focus": true,
+        "overflow": false
+      },
+      "again": {
+        "top": 136.0625,
+        "bottom": 176.0625,
+        "header": 116.03125,
+        "edge": 4,
+        "style": "solid",
+        "hit": true,
+        "full": true,
+        "focus": true,
+        "overflow": false
+      },
+      "action": "Enter"
+    }
+  }
+}

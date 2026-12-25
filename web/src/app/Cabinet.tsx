@@ -1,3 +1,4 @@
+import { clearControlReceipts } from '../chats/controls/control-receipts';
 import { MyReminders } from '../chats/MyReminders';
 import { CabinetSession } from './CabinetNavigation';
 import { SectionErrorBoundary } from '../shared/ui/SectionErrorBoundary';
@@ -147,6 +148,7 @@ export function Cabinet({ client }: { client: CabinetClient }) {
       if (version.current !== change) return;
       setScreen(next);
       if (signedIn) {
+        clearControlReceipts();
         goLocal(undefined, true);
       }
     } catch {

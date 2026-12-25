@@ -4,9 +4,8 @@ import { createRoot } from 'react-dom/client';
 import { afterEach, beforeEach, expect, test, vi } from 'vitest';
 import { ChatDetails } from '../src/chats/ChatDetails';
 import { createCabinetClient } from '../src/shared/api';
-import { passportSections } from '../../src/contracts/chat-passport';
+import { controls } from './control-fixture';
 import type { CabinetChat, CabinetQuery } from '../../src/contracts/cabinet-bot';
-import type { ControlState } from '../../src/contracts/cabinet-controls';
 
 const group: CabinetChat = {
   chatId: 'vk:2000000004',
@@ -22,36 +21,6 @@ const group: CabinetChat = {
   images: 0,
   web: 0,
   startedAt: null,
-};
-const controls: ControlState = {
-  token: 't'.repeat(43),
-  mode: 'normal',
-  greeting: true,
-  invitation: false,
-  welcomeText: 'Привет, {имя}!',
-  legacyGreeting: false,
-  questions: [],
-  passport: passportSections.map((section) => ({
-    section,
-    text: section === 'rules' ? 'Тишина' : null,
-    revision: 0,
-  })),
-  personas: [],
-  persona: null,
-  timezone: 'Europe/Moscow',
-  quietHours: null,
-  pausedUntil: null,
-  autonomousDisabled: false,
-  explanation: null,
-  polls: [],
-  pollMode: 'unavailable',
-  moderation: false,
-  complete: false,
-  people: [],
-  restrictions: [],
-  drafts: [],
-  pin: { known: false, canPin: false, current: null, preview: null, requests: [] },
-  history: { count: 0, through: 0 },
 };
 beforeEach(() => {
   vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
@@ -202,7 +171,7 @@ test('отмена перехода сохраняет правку, смена 
     const list = Array.from(f.el.querySelectorAll('button')).find(
       (b) => b.textContent === 'Все диалоги',
     )!;
-    input.focus();
+    await act(async () => input.focus());
     await act(async () => {
       list.focus();
       list.click();

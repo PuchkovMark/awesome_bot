@@ -236,7 +236,11 @@ export function createCabinetClient(
       const value: unknown = await response.json();
       if (query.operation === 'panel_metrics' && !validPanel(query, value))
         throw new CabinetError('unavailable', 'Показатели временно недоступны.');
-      if (query.operation === 'watch' && query.topic && !validRefresh(query.topic, value))
+      if (
+        query.operation === 'watch' &&
+        query.topic &&
+        !validRefresh(query.topic, value, query.guard)
+      )
         throw new CabinetError('unavailable', 'Не удалось сверить показатели.');
       if (
         (query.operation === 'member_card' ||

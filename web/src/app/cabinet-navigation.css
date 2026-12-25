@@ -18,6 +18,10 @@
 :root[data-vk-mobile] .cabinet .app-header {
   padding-top: var(--cabinet-safe-top);
 }
+/* Пока доступ к разделу не подтверждён, вместо шапки видна только подсказка. */
+:root[data-vk-mobile] .signed-workspace:has(> div > .MuiAlert-root:first-child) {
+  padding-top: var(--cabinet-safe-top);
+}
 :root[data-vk-mobile] .cabinet-top {
   padding-top: calc(var(--cabinet-safe-top) + 10px);
 }
@@ -74,9 +78,7 @@
   letter-spacing: -0.04em;
   padding-left: 0.55rem;
 }
-.nav-label,
-.cabinet-identity strong,
-.cabinet-identity small {
+.nav-label {
   display: block;
   overflow: hidden;
   white-space: nowrap;
@@ -123,23 +125,33 @@
   flex-wrap: wrap;
 }
 .cabinet-top {
+  flex-wrap: wrap;
   border-bottom: 1px solid var(--cabinet-border);
   padding: max(10px, env(safe-area-inset-top)) clamp(1rem, 3vw, 2.75rem) 10px;
   min-height: 70px;
 }
 .cabinet-identity {
   min-width: 0;
-  flex: 1;
+  flex: 1 1 14rem;
+  overflow-wrap: anywhere;
+}
+.connection-status:empty {
+  display: none;
 }
 .cabinet-identity strong {
+  display: block;
   font-weight: 650;
   line-height: 1.4;
 }
-.cabinet-identity small {
+.cabinet-identity small,
+.nav-chat small {
+  display: block;
   font-size: 0.83rem;
+  font-weight: 400;
   color: var(--cabinet-muted);
 }
 .cabinet-page {
+  container-type: inline-size;
   min-width: 0;
 }
 .page-body {
@@ -226,14 +238,19 @@
     height: 44px;
   }
 }
-@media (max-width: 600px) {
-  .cabinet-top {
-    flex-wrap: wrap;
+/* Ширина страницы уже учитывает раскрытое меню. */
+@container (max-width: 55rem) {
+  .cabinet-top .cabinet-identity {
+    flex-basis: calc(100% - 112px);
   }
-  .connection-status:not(:empty) {
+  .cabinet-top .cabinet-mode.MuiButton-root {
     order: 1;
-    flex-basis: 100%;
-    padding-left: 50px;
+  }
+  .cabinet-top .connection-status {
+    order: 2;
+    flex: 1 1 10rem;
+    min-width: 0;
+    overflow-wrap: anywhere;
   }
 }
 @media (prefers-reduced-motion: reduce) {
@@ -264,6 +281,10 @@
   flex: none;
   margin-bottom: -0.5rem;
 }
+.cabinet-drawer .nav-chat {
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
 .cabinet-navigation {
   gap: 0.85rem;
 }
@@ -291,31 +312,23 @@
 .page-body :is(h1, h2, h3, button, input, textarea, select, [tabindex]) {
   scroll-margin-top: calc(var(--cabinet-header-height, 0px) + 1rem);
 }
-.question-actions ~ .question-line input {
-  scroll-margin-top: calc(var(--cabinet-header-height, 0px) + 10rem);
+.question-line :is(input, button) {
+  scroll-margin-bottom: 6px;
+}
+@media (min-height: 560px) {
+  .question-actions {
+    position: sticky;
+    top: var(--cabinet-header-height, var(--cabinet-safe-top, 0px));
+    z-index: 3;
+  }
+  .question-actions ~ .question-line :is(input, button) {
+    scroll-margin-top: calc(var(--cabinet-header-height, 0px) + 10rem);
+  }
 }
 @media (max-width: 450px) {
   .question-actions .MuiButton-root {
     padding-inline: 0.5rem;
     min-height: 44px;
-  }
-}
-
-@media (max-width: 420px) {
-  .cabinet-top .cabinet-identity {
-    flex-basis: calc(100% - 100px);
-  }
-  .cabinet-mode.MuiButton-root {
-    order: 1;
-    min-height: 44px;
-  }
-  .cabinet-mode + .connection-status:not(:empty) {
-    flex: 1 1 0;
-    min-width: 0;
-    padding-left: 6px;
-  }
-  .cabinet-mode + .connection-status .live-status {
-    line-height: 1.3;
   }
 }
 
@@ -336,21 +349,15 @@
     padding-inline: 12px;
     padding-bottom: 6px;
   }
-  .cabinet-top .cabinet-identity {
-    flex: 1 1 calc(100% - 112px);
-    order: 0;
-  }
   .cabinet-top .cabinet-mode.MuiButton-root {
-    order: 2;
     min-height: 44px;
   }
-  .cabinet-top .connection-status:not(:empty) {
-    order: 3;
-    padding: 0;
+  .cabinet-top .connection-status {
+    flex-basis: 7rem;
     line-height: 1.15;
   }
-  .cabinet-top .connection-status:empty {
-    display: none;
+  .cabinet-top .connection-status .live-status {
+    line-height: 1.3;
   }
   .page-body {
     padding-top: 12px;

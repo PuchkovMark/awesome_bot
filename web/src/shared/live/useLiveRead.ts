@@ -17,9 +17,10 @@ export function useLiveRead<T>(
   read: (background: boolean, signal: AbortSignal) => Promise<T>,
   scope: string | object = identity,
   automaticRetry = true,
+  retryAttempt = 0,
 ): LiveReadResult<T> | undefined {
   const load = useEffectEvent(read);
-  const refresh = useRef<() => void>(undefined);
+  const refresh = useRef<(cause: 'change' | 'retry') => void>(undefined);
   const [result, set] = useState<
     LiveReadResult<T> & { identity: typeof identity; scope: typeof scope }
   >();
@@ -33,7 +34,7 @@ export function useLiveRead<T>(
       failed = false,
       backoff = 1000;
     const resume = () => {
-      if (failed && !document.hidden && navigator.onLine) startDrain();
+      if (failed && !running && !document.hidden && navigator.onLine) startDrain();
     };
     async function drain() {
       clearTimeout(retry);
@@ -76,7 +77,10 @@ export function useLiveRead<T>(
               if (loaded) return { ...previous, identity, error, refreshing: false };
               return { identity, scope, error, previous: previous.data ?? previous.previous };
             });
-            if (denied) loaded = false;
+            if (denied) {
+              loaded = false;
+              pending = false;
+            }
             failed = automaticRetry && !denied;
             if (failed && !pending) {
               retry = setTimeout(resume, backoff);
@@ -94,7 +98,19 @@ export function useLiveRead<T>(
         if (active) set({ identity, scope, error: new Error('Данные бота временно недоступны') });
       });
     }
-    refresh.current = startDrain;
+    refresh.current = (cause) => {
+      if (cause === 'retry') {
+        if (!loaded)
+          set((previous) =>
+            previous?.identity === identity && previous.error
+              ? { identity, scope, previous: previous.previous }
+              : previous,
+          );
+        // Уже выполняемое чтение отвечает на тот же вопрос. Новая отметка данных требует ещё одного.
+        if (running) return;
+      }
+      startDrain();
+    };
     document.addEventListener('visibilitychange', resume);
     window.addEventListener('online', resume);
     return () => {
@@ -107,8 +123,11 @@ export function useLiveRead<T>(
     };
   }, [identity, scope, automaticRetry]);
   useEffect(() => {
-    if (stamp !== undefined) refresh.current?.();
+    if (stamp !== undefined) refresh.current?.('change');
   }, [identity, scope, stamp]);
+  useEffect(() => {
+    if (retryAttempt) refresh.current?.('retry');
+  }, [retryAttempt]);
   if (result?.scope !== scope) return;
   if (result.identity === identity) return result;
   return { previous: result.data ?? result.previous };

@@ -37,7 +37,7 @@ export function ChatControls({
   const [reload, refresh] = useState(0);
 
   const retry = () => refresh((n) => n + 1);
-  const command = useControlCommand(view, chat, client, retry, denied);
+  const command = useControlCommand(view, chat, client, retry, denied, section);
   const [lookup, checkPin] = useState<string>();
   const [closed, filter] = useState(false);
   const [pages, move] = useState<number[]>([]);
@@ -51,14 +51,15 @@ export function ChatControls({
           ? ('events' as const)
           : undefined;
   const live = useLiveStamp(section === 'polls' ? 'polls' : 'memory');
+  const scope = view + '/' + chatId + '/' + generation + '/' + panel;
+  const [attempt, repeat] = useState(0);
+  const retryPolls = () => repeat((n) => n + 1);
   const read = useLiveRead(
-    view + '/' + chatId + '/' + generation + '/' + panel,
-    reload + '/' + lookup + '/' + before + '/' + closed,
+    panel === 'polls' ? scope + '/' + closed + '/' + before : scope,
+    reload + '/' + lookup,
     async (_, signal) => ({
       live,
       lookup,
-      before,
-      closed,
       reload,
       value: await client.detail(
         {
@@ -72,14 +73,16 @@ export function ChatControls({
         signal,
       ),
     }),
-    undefined,
+    scope,
     false,
+    attempt,
   );
   const close = useEffectEvent(denied);
-  const data = read?.data?.value;
-  const visible = section === 'memory' || (section === 'polls' && data?.polls.length);
+  // Предыдущая выборка нужна только для открытой формы. Строки и голоса зависят от страницы.
+  const data = read?.data?.value ?? (panel === 'polls' ? read?.previous?.value : undefined);
+  const visible = section === 'memory' || (panel === 'polls' && read?.data?.value.polls.length);
   const metrics = useLiveRead(
-    data ?? 'inactive',
+    read?.data?.value ?? 'inactive',
     visible && data && live !== read?.data?.live ? live : undefined,
     async (_, signal) => {
       const polls =
@@ -107,7 +110,7 @@ export function ChatControls({
       close(error);
   }, [error]);
 
-  if (!data)
+  if (!read || !data)
     return error ? (
       <CabinetErrorPage section="управление беседой" retry={retry} />
     ) : (
@@ -132,7 +135,7 @@ export function ChatControls({
     <Stack spacing={2} sx={{ overflowWrap: 'anywhere' }}>
       <ReadWarning read={metrics} section="показатели" />
       {stale && <Alert severity="info">Опрос изменился. Обновите опросы.</Alert>}
-      <ReadWarning read={read} section="настройки" />
+      {panel !== 'polls' && <ReadWarning read={read} section="настройки" />}
       <CommandFeedback
         command={command}
         refreshLabel={
@@ -148,12 +151,12 @@ export function ChatControls({
             memory: 'историю',
           }[section]
         }
-        retry={retry}
+        retry={panel === 'polls' ? retryPolls : retry}
         title={(chat.title ?? 'Беседа') + ' · ' + chatId}
       />
       <Box
         component="fieldset"
-        disabled={command.busy || !!read?.error || !!command.pending}
+        disabled={command.busy || (panel !== 'polls' && !!read?.error)}
         sx={{
           p: 0,
           m: 0,
@@ -182,10 +185,12 @@ export function ChatControls({
         )}
         {section === 'polls' && (
           <Polls
+            receipts={command.receipts}
             {...editor}
             closed={closed}
-            previous={pages.length > 0}
-            loading={closed !== read?.data?.closed || before !== read?.data?.before}
+            page={pages.length + 1}
+            read={read}
+            retry={retryPolls}
             onFilter={(value) => {
               filter(value);
               move([]);

@@ -1,4 +1,10 @@
-import { validTopic, validPolls, type PanelQuery, type PanelMetrics } from './cabinet-refresh';
+import {
+  guardedTopic,
+  validTopic,
+  validPolls,
+  type PanelQuery,
+  type PanelMetrics,
+} from './cabinet-refresh';
 import { reminderQuery, type ReminderQuery, type CabinetSchedule } from './cabinet-reminders';
 import { controlQuery, controlReceipt } from './cabinet-controls';
 import type { CabinetWatch, CabinetLiveSnapshot } from './cabinet-live';
@@ -246,7 +252,7 @@ export function cabinetQuery(value: Record<string, unknown>): CabinetQuery | und
     if (
       (value.view !== 'owner' && value.view !== 'local') ||
       !Object.keys(value).every((key) =>
-        ['operation', 'view', 'chatId', 'generation', 'cursor', 'topic'].includes(key),
+        ['operation', 'view', 'chatId', 'generation', 'cursor', 'topic', 'guard'].includes(key),
       ) ||
       (value.cursor !== undefined &&
         (typeof value.cursor !== 'string' || !/^[A-Za-z0-9_-]{43}$/u.test(value.cursor)))
@@ -254,7 +260,16 @@ export function cabinetQuery(value: Record<string, unknown>): CabinetQuery | und
       return;
     const topic = value.topic;
     if (topic !== undefined && !validTopic(topic, value.view, value.chatId !== undefined)) return;
+    if (
+      value.guard !== undefined &&
+      (value.guard !== true ||
+        !topic ||
+        !guardedTopic(topic) ||
+        ((topic === 'mine' || topic === 'access') && value.cursor !== undefined))
+    )
+      return;
     const base = {
+      ...(value.guard === true && { guard: true as const }),
       operation: 'watch' as const,
       ...(topic && { topic }),
       view: value.view,

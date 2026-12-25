@@ -1,3 +1,4 @@
+import { ChatAccess } from './ControlPanel';
 import { CabinetNavigation, CabinetSession } from '../app/CabinetNavigation';
 import { isEditor, type OwnerRoute } from '../shared/local-route';
 import { TextField, FormControlLabel, Checkbox } from '@mui/material';
@@ -142,37 +143,41 @@ export function ChatList({
       openedFrom.current = null;
     }
   }, [selectedId]);
+  if ((!selected || invalid) && watch.access !== 'open')
+    return <ChatAccess section={tab} client={client} watch={watch} back={() => go(null)} />;
   if (selected && !invalid)
     return (
-      <LiveChanges.Provider value={watch.changes}>
-        <SectionErrorBoundary
-          section="карточку диалога"
-          key={selected.chatId}
-          resetKey={selected.generation + '/' + tab}
-          navigation={
-            <>
-              <Button onClick={() => go(null)}>К списку диалогов</Button>
-              {session && (
-                <Button disabled={session.busy} onClick={session.logout}>
-                  Выйти
-                </Button>
-              )}
-            </>
-          }
-        >
-          <ChatDetails
-            chat={selected}
-            initialMetric={metric}
-            denied={denied}
-            tab={tab}
-            setTab={(v) => go(selected, v)}
-            client={client}
-            liveStatus={watch.status}
-            refresh={refresh}
-            back={() => go(null)}
-          />
-        </SectionErrorBoundary>
-      </LiveChanges.Provider>
+      <ChatAccess section={tab} client={client} watch={watch} back={() => go(null)}>
+        <LiveChanges.Provider value={watch.changes}>
+          <SectionErrorBoundary
+            section="карточку диалога"
+            key={selected.chatId}
+            resetKey={selected.generation + '/' + tab}
+            navigation={
+              <>
+                <Button onClick={() => go(null)}>К списку диалогов</Button>
+                {session && (
+                  <Button disabled={session.busy} onClick={session.logout}>
+                    Выйти
+                  </Button>
+                )}
+              </>
+            }
+          >
+            <ChatDetails
+              chat={selected}
+              initialMetric={metric}
+              denied={denied}
+              tab={tab}
+              setTab={(v) => go(selected, v)}
+              client={client}
+              liveStatus={watch.status}
+              refresh={refresh}
+              back={() => go(null)}
+            />
+          </SectionErrorBoundary>
+        </LiveChanges.Provider>
+      </ChatAccess>
     );
   return (
     <LiveChanges.Provider value={watch.changes}>

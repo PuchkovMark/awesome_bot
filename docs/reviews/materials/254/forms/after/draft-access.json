@@ -1,0 +1,110 @@
+[
+  {
+    "role": "local",
+    "mini": false,
+    "section": "polls",
+    "action": "denied",
+    "exitDecisions": 0,
+    "mutations": 0,
+    "storedDraft": false
+  },
+  {
+    "role": "local",
+    "mini": false,
+    "section": "polls",
+    "action": "exit",
+    "exitDecisions": 2,
+    "mutations": 0,
+    "storedDraft": false
+  },
+  {
+    "role": "local",
+    "mini": false,
+    "section": "polls",
+    "action": "terms",
+    "exitDecisions": 0,
+    "mutations": 0,
+    "storedDraft": false
+  },
+  {
+    "role": "local",
+    "mini": false,
+    "section": "reminders",
+    "action": "denied",
+    "exitDecisions": 0,
+    "mutations": 0,
+    "storedDraft": false
+  },
+  {
+    "role": "local",
+    "mini": false,
+    "section": "reminders",
+    "action": "exit",
+    "exitDecisions": 2,
+    "mutations": 0,
+    "storedDraft": false
+  },
+  {
+    "role": "local",
+    "mini": false,
+    "section": "reminders",
+    "action": "terms",
+    "exitDecisions": 0,
+    "mutations": 0,
+    "storedDraft": false
+  },
+  {
+    "role": "owner",
+    "mini": true,
+    "section": "polls",
+    "action": "denied",
+    "exitDecisions": 0,
+    "mutations": 0,
+    "storedDraft": false
+  },
+  {
+    "role": "owner",
+    "mini": true,
+    "section": "polls",
+    "action": "exit",
+    "exitDecisions": 2,
+    "mutations": 0,
+    "storedDraft": false
+  },
+  {
+    "role": "owner",
+    "mini": true,
+    "section": "polls",
+    "action": "terms",
+    "exitDecisions": 0,
+    "mutations": 0,
+    "storedDraft": false
+  },
+  {
+    "role": "owner",
+    "mini": true,
+    "section": "reminders",
+    "action": "denied",
+    "exitDecisions": 0,
+    "mutations": 0,
+    "storedDraft": false
+  },
+  {
+    "role": "owner",
+    "mini": true,
+    "section": "reminders",
+    "action": "exit",
+    "exitDecisions": 2,
+    "mutations": 0,
+    "storedDraft": false
+  },
+  {
+    "role": "owner",
+    "mini": true,
+    "section": "reminders",
+    "action": "terms",
+    "exitDecisions": 0,
+    "mutations": 0,
+    "storedDraft": false
+  }
+]

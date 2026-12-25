@@ -160,6 +160,13 @@ export function cabinetSnapshot(
       budget: number;
     }[];
     const visible = local ? rows.filter((row) => group(row.chatId)) : rows;
+    if (query.topic === 'mine' && query.guard) {
+      const schedule = visible.filter(
+        (row) => group(row.chatId) && row.state === 'active' && row.enabled !== 0,
+      );
+      const personal = group(actor) ? undefined : personalReminderTarget(storage, actor);
+      return refreshSnapshot(db, query.topic, schedule, group, now, query.view, personal);
+    }
     if (query.topic) return refreshSnapshot(db, query.topic, visible, group, now, query.view);
     const changes: CabinetLiveSnapshot['changes'] = {};
     const hour = Math.floor(now / 3_600_000),

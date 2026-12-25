@@ -4,15 +4,23 @@
 
 [255. Повторное ревью кода Пенька, два блокирующих и четыре важных замечания](255-penek-recheck.md) · 25 декабря 2026 года · [Утверждённые поправки 8–13](../tasks/completed/255-penek-review-fixes.md#поправки-по-повторному-ревью-пенька) · [Права](materials/255/recheck/rights.csv) · [Совпадения ID](materials/255/recheck/services.csv)
 
+[254. Формы кабинета, все шесть замечаний закрыты](254-cabinet-forms.md#повторная-проверка-форм) · 25 декабря 2026 года · [Исходные замечания](254-cabinet-forms.md#замечания) · [Поправки 16–21](../tasks/completed/254-cabinet-review-fixes.md#поправки-по-ревью-форм-кабинета) · [44 прохода](materials/254/forms/after/observations.json) · [Фокус](materials/254/forms/after/focus.csv) · [379 тестов](materials/254/forms/after/tests.csv)
+
 [256. Пенёк, анкета в разговоре и ответ на реплику VK](256-questionnaire-dialogue-and-replies.md) · 25 декабря 2026 года · [Проверка команд](materials/256/commands.csv) · [16 проверок кабинета](materials/256/ui.csv)
+
+[254. Кабинет после повторного ревью, шесть поправок закрыты](254-cabinet-recovery.md#повторная-проверка-поправок) · 25 декабря 2026 года · [Исходные замечания](254-cabinet-recovery.md#замечания) · [Критерии 10–15](../tasks/completed/254-cabinet-review-fixes.md#поправки-после-повторного-ревью) · [20 маршрутов](materials/254/recovery/after/routes.csv) · [362 теста](materials/254/recovery/after/tests.csv)
+
+[254. Повторное ревью кабинета Пенька перед обновлением](254-cabinet-review-fixes.md) · 25 декабря 2026 года · [20 маршрутов](materials/254/routes.csv) · [640 проверок шапки и меню](materials/254/widths.csv)
 
 [255. Выбор адресата и первое открытие анкеты](255-penek-review-fixes.md) · 25 декабря 2026 года · [18 сценариев в браузере](materials/255/browser.csv)
 
-[252–253. Ревью кода Пенька, выбор участника и первое открытие анкеты](252-253-penek-code-2026-12-25.md) · 25 декабря 2026 года · [Проверки и замеры](materials/252-253-penek-code/checks.json)
-
 [252. Большие ID участников VK в беседах](252-vk-member-ids.md) · 25 декабря 2026 года · [16 проверок кабинета](materials/252/ui.csv)
 
+[252–253. Ревью кода Пенька, выбор участника и первое открытие анкеты](252-253-penek-code-2026-12-25.md) · 25 декабря 2026 года · [Проверки и замеры](materials/252-253-penek-code/checks.json)
+
 [253. Обновление цифр в карточке участника](253-member-card-refresh.md) · 25 декабря 2026 года · [16 проверок в браузере](materials/253/browser.csv)
+
+[242–251. Кабинет Пенька, ревью кода и дизайна](242-251-cabinet-review-2026-12-25.md) · 25 декабря 2026 года · [20 конфигураций](materials/242-251/routes.csv) · [Проверки и замеры](materials/242-251/observations.json)
 
 [100. Приглашение к анкете для участников с большими ID VK](100-vk-questionnaire-ids.md) · 25 декабря 2026 года
 

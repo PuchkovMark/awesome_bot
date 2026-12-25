@@ -1,0 +1,1633 @@
+{
+  "base": "f6f5f06ad2d446b08a7ec9b742e91eebb267ff17",
+  "date": "2026-12-25",
+  "browser": "Google Chrome 159.0.8154.112, Playwright",
+  "fixture": "Вымышленные данные. В опытах 1–4 и 6 local — сайт 1366×900, светлая тема, администратор. owner — имитация Mini Apps 390×844, тёмная тема. В опыте 5 ширина и процент размера шрифта заданы в названии. writes — команды от браузера к имитатору.",
+  "1. Черновик напоминания": {
+    "late-local": {
+      "edited": {
+        "text": "Второй черновик",
+        "at": "2026-12-29T10:00"
+      },
+      "editor": 0,
+      "after": null,
+      "mutations": [
+        "local_prepare",
+        "local_change",
+        "local_receipt"
+      ],
+      "reopened": {
+        "text": "",
+        "at": ""
+      },
+      "errors": [],
+      "writes": [
+        "reminder"
+      ]
+    },
+    "late-local-control": {
+      "edited": {
+        "text": "Второй черновик",
+        "at": "2026-12-29T10:00"
+      },
+      "editor": 1,
+      "after": {
+        "text": "Второй черновик",
+        "at": "2026-12-29T10:00"
+      },
+      "mutations": [
+        "local_prepare",
+        "local_change",
+        "local_receipt"
+      ],
+      "errors": [],
+      "writes": [
+        "reminder"
+      ]
+    },
+    "late-owner": {
+      "edited": {
+        "text": "Второй черновик",
+        "at": "2026-12-29T10:00"
+      },
+      "editor": 0,
+      "after": null,
+      "mutations": [
+        "owner_prepare",
+        "owner_change",
+        "owner_receipt"
+      ],
+      "reopened": {
+        "text": "",
+        "at": ""
+      },
+      "errors": [],
+      "writes": [
+        "reminder"
+      ]
+    },
+    "late-owner-control": {
+      "edited": {
+        "text": "Второй черновик",
+        "at": "2026-12-29T10:00"
+      },
+      "editor": 1,
+      "after": {
+        "text": "Второй черновик",
+        "at": "2026-12-29T10:00"
+      },
+      "mutations": [
+        "owner_prepare",
+        "owner_change",
+        "owner_receipt"
+      ],
+      "errors": [],
+      "writes": [
+        "reminder"
+      ]
+    }
+  },
+  "2. Отмена из двух списков": {
+    "cancel-local": {
+      "groupDisabled": true,
+      "groupCheck": 1,
+      "mineDisabled": false,
+      "mineCheck": 0,
+      "changeCount": 2,
+      "requestCount": 2,
+      "targets": 1,
+      "mutations": [
+        "local_prepare",
+        "local_change",
+        "local_prepare",
+        "local_change"
+      ],
+      "errors": [],
+      "writes": [
+        "cancelReminder",
+        "cancelReminder"
+      ]
+    },
+    "reverse-local": {
+      "mineDisabled": true,
+      "mineCheck": 1,
+      "groupDisabled": false,
+      "groupCheck": 0,
+      "afterReloadDisabled": false,
+      "errors": [],
+      "writes": [
+        "cancelReminder"
+      ]
+    },
+    "cancel-owner": {
+      "groupDisabled": true,
+      "groupCheck": 1,
+      "mineDisabled": false,
+      "mineCheck": 0,
+      "changeCount": 2,
+      "requestCount": 2,
+      "targets": 1,
+      "mutations": [
+        "owner_prepare",
+        "owner_change",
+        "owner_prepare",
+        "owner_change"
+      ],
+      "errors": [],
+      "writes": [
+        "cancelReminder",
+        "cancelReminder"
+      ]
+    },
+    "reverse-return-owner": {
+      "mineDisabled": true,
+      "mineCheck": 1,
+      "groupDisabled": false,
+      "groupCheck": 0,
+      "afterReturnDisabled": false,
+      "errors": [],
+      "writes": [
+        "cancelReminder"
+      ]
+    }
+  },
+  "3. Временная недоступность проверки": {
+    "offline-local": {
+      "initial": "Тишина",
+      "edited": "Черновик до обрыва",
+      "hidden": true,
+      "message": "Не удалось проверить доступ.ПовторитьК списку",
+      "restored": "Тишина",
+      "reads": [
+        "local_controls"
+      ],
+      "errors": [],
+      "writes": []
+    },
+    "failure-local": {
+      "initial": "Тишина",
+      "edited": "Черновик до обрыва",
+      "hidden": true,
+      "message": "Не удалось проверить доступ.ПовторитьК списку",
+      "restored": "Тишина",
+      "reads": [
+        "local_controls"
+      ],
+      "errors": [],
+      "writes": []
+    },
+    "pause-local": {
+      "initial": "Тишина",
+      "edited": "Черновик до обрыва",
+      "hidden": true,
+      "message": "Проверяем доступ…",
+      "restored": "Черновик до обрыва",
+      "reads": [],
+      "errors": [],
+      "writes": []
+    },
+    "offline-owner": {
+      "initial": "Тишина",
+      "edited": "Черновик до обрыва",
+      "hidden": true,
+      "message": "Не удалось проверить доступ.ПовторитьК списку",
+      "restored": "Тишина",
+      "reads": [
+        "owner_controls"
+      ],
+      "errors": [],
+      "writes": []
+    },
+    "failure-owner": {
+      "initial": "Тишина",
+      "edited": "Черновик до обрыва",
+      "hidden": true,
+      "message": "Не удалось проверить доступ.ПовторитьК списку",
+      "restored": "Тишина",
+      "reads": [
+        "owner_controls"
+      ],
+      "errors": [],
+      "writes": []
+    },
+    "pause-owner": {
+      "initial": "Тишина",
+      "edited": "Черновик до обрыва",
+      "hidden": true,
+      "message": "Проверяем доступ…",
+      "restored": "Черновик до обрыва",
+      "reads": [],
+      "errors": [],
+      "writes": []
+    }
+  },
+  "4. Два неподтверждённых опроса": {
+    "two-local": {
+      "closed1": {
+        "rows": 1,
+        "buttons": 1,
+        "containsTitle": 0,
+        "suffixes": [
+          false
+        ]
+      },
+      "closed2": {
+        "rows": 2,
+        "buttons": 2,
+        "containsTitle": 0,
+        "suffixes": [
+          true,
+          true
+        ]
+      },
+      "reloaded": {
+        "rows": 2,
+        "buttons": 2,
+        "containsTitle": 0,
+        "suffixes": [
+          true,
+          true
+        ]
+      },
+      "afterCheck": {
+        "rows": 1,
+        "buttons": 1,
+        "containsTitle": 0,
+        "suffixes": [
+          false,
+          false
+        ]
+      },
+      "verifiedRequestNumber": 2,
+      "errors": [],
+      "writes": [
+        "poll",
+        "poll"
+      ]
+    },
+    "two-return-owner": {
+      "closed1": {
+        "rows": 1,
+        "buttons": 1,
+        "containsTitle": 0,
+        "suffixes": [
+          false
+        ]
+      },
+      "closed2": {
+        "rows": 2,
+        "buttons": 2,
+        "containsTitle": 0,
+        "suffixes": [
+          true,
+          true
+        ]
+      },
+      "reentered": {
+        "rows": 2,
+        "buttons": 2,
+        "containsTitle": 0,
+        "suffixes": [
+          true,
+          true
+        ]
+      },
+      "afterCheck": {
+        "rows": 1,
+        "buttons": 1,
+        "containsTitle": 0,
+        "suffixes": [
+          false,
+          false
+        ]
+      },
+      "verifiedRequestNumber": 1,
+      "errors": [],
+      "writes": [
+        "poll",
+        "poll"
+      ]
+    }
+  },
+  "5. Фокус при переходе с предупреждением": {
+    "tab-owner-568-mini-100": {
+      "from": "Назначить напоминание",
+      "stops": [
+        [
+          "INPUT",
+          ""
+        ],
+        [
+          "INPUT",
+          ""
+        ],
+        [
+          "INPUT",
+          ""
+        ],
+        [
+          "INPUT",
+          ""
+        ],
+        [
+          "INPUT",
+          ""
+        ],
+        [
+          "INPUT",
+          ""
+        ],
+        [
+          "INPUT",
+          ""
+        ],
+        [
+          "TEXTAREA",
+          "Второй черновик"
+        ],
+        [
+          "DIV",
+          "Запланированные"
+        ],
+        [
+          "BUTTON",
+          "Сверить результат"
+        ]
+      ],
+      "focus": {
+        "scroll": 162,
+        "top": 176,
+        "bottom": 216,
+        "header": 160,
+        "alert": {
+          "top": 160,
+          "bottom": 208
+        },
+        "height": 320,
+        "hit": false,
+        "focused": true
+      },
+      "click": true,
+      "checked": 1
+    },
+    "tab-owner-568-mini-125": {
+      "from": "Назначить напоминание",
+      "stops": [
+        [
+          "INPUT",
+          ""
+        ],
+        [
+          "INPUT",
+          ""
+        ],
+        [
+          "INPUT",
+          ""
+        ],
+        [
+          "INPUT",
+          ""
+        ],
+        [
+          "INPUT",
+          ""
+        ],
+        [
+          "INPUT",
+          ""
+        ],
+        [
+          "INPUT",
+          ""
+        ],
+        [
+          "TEXTAREA",
+          "Второй черновик"
+        ],
+        [
+          "DIV",
+          "Запланированные"
+        ],
+        [
+          "BUTTON",
+          "Сверить результат"
+        ]
+      ],
+      "focus": {
+        "scroll": 174,
+        "top": 256,
+        "bottom": 298,
+        "header": 236,
+        "alert": {
+          "top": 236,
+          "bottom": 289
+        },
+        "height": 320,
+        "hit": false,
+        "focused": true
+      },
+      "click": true,
+      "checked": 1
+    },
+    "tab-owner-568-site-125": {
+      "from": "Назначить напоминание",
+      "stops": [
+        [
+          "INPUT",
+          ""
+        ],
+        [
+          "INPUT",
+          ""
+        ],
+        [
+          "INPUT",
+          ""
+        ],
+        [
+          "INPUT",
+          ""
+        ],
+        [
+          "INPUT",
+          ""
+        ],
+        [
+          "INPUT",
+          ""
+        ],
+        [
+          "INPUT",
+          ""
+        ],
+        [
+          "TEXTAREA",
+          "Второй черновик"
+        ],
+        [
+          "DIV",
+          "Запланированные"
+        ],
+        [
+          "BUTTON",
+          "Сверить результат"
+        ]
+      ],
+      "focus": {
+        "scroll": 174,
+        "top": 212,
+        "bottom": 254,
+        "header": 192,
+        "alert": {
+          "top": 192,
+          "bottom": 245
+        },
+        "height": 320,
+        "hit": false,
+        "focused": true
+      },
+      "click": true,
+      "checked": 1
+    },
+    "tab-owner-390-mini-100": {
+      "from": "Назначить напоминание",
+      "stops": [
+        [
+          "INPUT",
+          ""
+        ],
+        [
+          "INPUT",
+          ""
+        ],
+        [
+          "INPUT",
+          ""
+        ],
+        [
+          "INPUT",
+          ""
+        ],
+        [
+          "INPUT",
+          ""
+        ],
+        [
+          "INPUT",
+          ""
+        ],
+        [
+          "INPUT",
+          ""
+        ],
+        [
+          "TEXTAREA",
+          "Второй черновик"
+        ],
+        [
+          "DIV",
+          "Запланированные"
+        ],
+        [
+          "BUTTON",
+          "Сверить результат"
+        ]
+      ],
+      "focus": {
+        "scroll": 0,
+        "top": 370,
+        "bottom": 410,
+        "header": 180,
+        "alert": {
+          "top": 252,
+          "bottom": 320
+        },
+        "height": 844,
+        "hit": true,
+        "focused": true
+      },
+      "click": true,
+      "checked": 1
+    },
+    "tab-local-390-site-100": {
+      "from": "Назначить напоминание",
+      "stops": [
+        [
+          "INPUT",
+          ""
+        ],
+        [
+          "INPUT",
+          ""
+        ],
+        [
+          "INPUT",
+          ""
+        ],
+        [
+          "INPUT",
+          ""
+        ],
+        [
+          "INPUT",
+          ""
+        ],
+        [
+          "INPUT",
+          ""
+        ],
+        [
+          "INPUT",
+          ""
+        ],
+        [
+          "TEXTAREA",
+          "Второй черновик"
+        ],
+        [
+          "DIV",
+          "Запланированные"
+        ],
+        [
+          "BUTTON",
+          "Сверить результат"
+        ]
+      ],
+      "focus": {
+        "scroll": 0,
+        "top": 252,
+        "bottom": 292,
+        "header": 62,
+        "alert": {
+          "top": 134,
+          "bottom": 202
+        },
+        "height": 844,
+        "hit": true,
+        "focused": true
+      },
+      "click": true,
+      "checked": 1
+    },
+    "tab-local-1366-site-100": {
+      "from": "Назначить напоминание",
+      "stops": [
+        [
+          "INPUT",
+          ""
+        ],
+        [
+          "INPUT",
+          ""
+        ],
+        [
+          "INPUT",
+          ""
+        ],
+        [
+          "INPUT",
+          ""
+        ],
+        [
+          "INPUT",
+          ""
+        ],
+        [
+          "INPUT",
+          ""
+        ],
+        [
+          "INPUT",
+          ""
+        ],
+        [
+          "TEXTAREA",
+          "Второй черновик"
+        ],
+        [
+          "DIV",
+          "Запланированные"
+        ],
+        [
+          "BUTTON",
+          "Сверить результат"
+        ]
+      ],
+      "focus": {
+        "scroll": 0,
+        "top": 265,
+        "bottom": 305,
+        "header": 70,
+        "alert": {
+          "top": 187,
+          "bottom": 235
+        },
+        "height": 900,
+        "hit": true,
+        "focused": true
+      },
+      "click": true,
+      "checked": 1
+    }
+  },
+  "6. Повтор чтения отчёта": {
+    "slow-local-single": {
+      "start": {
+        "tag": "BUTTON",
+        "focus": "Повторить",
+        "retry": true,
+        "error": true,
+        "inert": true,
+        "busy": "false",
+        "loading": false,
+        "period": "Неделя"
+      },
+      "before": 1,
+      "waiting": {
+        "tag": "BUTTON",
+        "focus": "Повторить",
+        "retry": true,
+        "error": true,
+        "inert": true,
+        "busy": "false",
+        "loading": false,
+        "period": "Неделя"
+      },
+      "held": 1,
+      "beforeRelease": 1,
+      "after": {
+        "tag": "BODY",
+        "focus": null,
+        "retry": false,
+        "error": false,
+        "inert": false,
+        "busy": "false",
+        "loading": false,
+        "period": "Неделя"
+      },
+      "reads": 1,
+      "errors": [],
+      "writes": []
+    },
+    "slow-local-double": {
+      "start": {
+        "tag": "BUTTON",
+        "focus": "Повторить",
+        "retry": true,
+        "error": true,
+        "inert": true,
+        "busy": "false",
+        "loading": false,
+        "period": "Неделя"
+      },
+      "before": 1,
+      "waiting": {
+        "tag": "BUTTON",
+        "focus": "Повторить",
+        "retry": true,
+        "error": true,
+        "inert": true,
+        "busy": "false",
+        "loading": false,
+        "period": "Неделя"
+      },
+      "held": 1,
+      "beforeRelease": 1,
+      "after": {
+        "tag": "BODY",
+        "focus": null,
+        "retry": false,
+        "error": false,
+        "inert": false,
+        "busy": "false",
+        "loading": false,
+        "period": "Неделя"
+      },
+      "reads": 2,
+      "errors": [],
+      "writes": []
+    },
+    "slow-owner-single": {
+      "start": {
+        "tag": "BUTTON",
+        "focus": "Повторить",
+        "retry": true,
+        "error": true,
+        "inert": true,
+        "busy": "false",
+        "loading": false,
+        "period": "Неделя"
+      },
+      "before": 1,
+      "waiting": {
+        "tag": "BUTTON",
+        "focus": "Повторить",
+        "retry": true,
+        "error": true,
+        "inert": true,
+        "busy": "false",
+        "loading": false,
+        "period": "Неделя"
+      },
+      "held": 1,
+      "beforeRelease": 1,
+      "after": {
+        "tag": "BODY",
+        "focus": null,
+        "retry": false,
+        "error": false,
+        "inert": false,
+        "busy": "false",
+        "loading": false,
+        "period": "Неделя"
+      },
+      "reads": 1,
+      "errors": [],
+      "writes": []
+    },
+    "slow-owner-double": {
+      "start": {
+        "tag": "BUTTON",
+        "focus": "Повторить",
+        "retry": true,
+        "error": true,
+        "inert": true,
+        "busy": "false",
+        "loading": false,
+        "period": "Неделя"
+      },
+      "before": 1,
+      "waiting": {
+        "tag": "BUTTON",
+        "focus": "Повторить",
+        "retry": true,
+        "error": true,
+        "inert": true,
+        "busy": "false",
+        "loading": false,
+        "period": "Неделя"
+      },
+      "held": 1,
+      "beforeRelease": 1,
+      "after": {
+        "tag": "BODY",
+        "focus": null,
+        "retry": false,
+        "error": false,
+        "inert": false,
+        "busy": "false",
+        "loading": false,
+        "period": "Неделя"
+      },
+      "reads": 2,
+      "errors": [],
+      "writes": []
+    }
+  },
+  "Контрольные сценарии": {
+    "poll": {
+      "duplicateRejected": true,
+      "focus": "Отмена",
+      "closeDisabled": false,
+      "liftDisabled": false,
+      "searchDisabled": false,
+      "target": "vk:1003",
+      "freshDisabled": false,
+      "afterReload": false,
+      "requestIds": 2,
+      "commands": [
+        "local_prepare",
+        "local_change",
+        "local_receipt",
+        "local_prepare",
+        "local_change",
+        "local_receipt"
+      ],
+      "errors": [],
+      "writes": [
+        "poll",
+        "lift"
+      ]
+    },
+    "overview": {
+      "before": [
+        "312",
+        "24",
+        "23",
+        "1",
+        "120",
+        "74",
+        "45",
+        "1"
+      ],
+      "after": [
+        "313",
+        "25",
+        "23",
+        "2",
+        "120",
+        "74",
+        "45",
+        "1"
+      ],
+      "reads": [
+        "members/activity",
+        "members/messages",
+        "local_report/activity"
+      ],
+      "label": "Показатели обновляются автоматически",
+      "ambientWatch": 3,
+      "metric": "quota",
+      "detail": [
+        "25",
+        "0",
+        "0",
+        "0 мс",
+        "2,1 с",
+        "2"
+      ],
+      "returned": [
+        "313",
+        "25",
+        "23",
+        "2",
+        "120",
+        "74",
+        "45",
+        "1"
+      ],
+      "errors": [],
+      "writes": []
+    },
+    "overviewOwner": {
+      "before": [
+        "312",
+        "24",
+        "23",
+        "1",
+        "120",
+        "74",
+        "45",
+        "1"
+      ],
+      "after": [
+        "313",
+        "25",
+        "23",
+        "2",
+        "120",
+        "74",
+        "45",
+        "1"
+      ],
+      "reads": [
+        "members/activity",
+        "members/messages",
+        "report"
+      ],
+      "label": "Показатели обновляются автоматически",
+      "ambientWatch": 2,
+      "metric": "quota",
+      "detail": [
+        "25",
+        "0",
+        "0",
+        "0 мс",
+        "2,1 с",
+        "2"
+      ],
+      "returned": [
+        "313",
+        "25",
+        "23",
+        "2",
+        "120",
+        "74",
+        "45",
+        "1"
+      ],
+      "errors": [],
+      "writes": []
+    },
+    "onlyReportlocal": {
+      "before": [
+        "312",
+        "24",
+        "23",
+        "1",
+        "120",
+        "74",
+        "45",
+        "1"
+      ],
+      "waiting": [
+        "312",
+        "24",
+        "23",
+        "1",
+        "120",
+        "74",
+        "45",
+        "1"
+      ],
+      "after": [
+        "312",
+        "25",
+        "23",
+        "2",
+        "120",
+        "74",
+        "45",
+        "1"
+      ],
+      "reads": [
+        "local_report/activity"
+      ],
+      "focus": true,
+      "stale": [
+        "312",
+        "25",
+        "23",
+        "2",
+        "120",
+        "74",
+        "45",
+        "1"
+      ],
+      "recovered": [
+        "312",
+        "26",
+        "23",
+        "3",
+        "120",
+        "74",
+        "45",
+        "1"
+      ],
+      "errors": [],
+      "writes": []
+    },
+    "onlyReportowner": {
+      "before": [
+        "312",
+        "24",
+        "23",
+        "1",
+        "120",
+        "74",
+        "45",
+        "1"
+      ],
+      "waiting": [
+        "312",
+        "24",
+        "23",
+        "1",
+        "120",
+        "74",
+        "45",
+        "1"
+      ],
+      "after": [
+        "312",
+        "25",
+        "23",
+        "2",
+        "120",
+        "74",
+        "45",
+        "1"
+      ],
+      "reads": [
+        "report/undefined"
+      ],
+      "focus": true,
+      "stale": [
+        "312",
+        "25",
+        "23",
+        "2",
+        "120",
+        "74",
+        "45",
+        "1"
+      ],
+      "recovered": [
+        "312",
+        "26",
+        "23",
+        "3",
+        "120",
+        "74",
+        "45",
+        "1"
+      ],
+      "errors": [],
+      "writes": []
+    },
+    "keyboard2": {
+      "selected": {
+        "focus": "Анна Орлова · vk:1003",
+        "top": 426,
+        "header": 125,
+        "visible": true
+      },
+      "next": {
+        "focus": "Открыть карточку участника",
+        "top": 461,
+        "header": 125,
+        "visible": true
+      },
+      "previous": {
+        "focus": "Все ограничения беседы",
+        "top": 353,
+        "header": 125,
+        "visible": true
+      },
+      "returned": {
+        "focus": "Анна Орлова · vk:1003Пенёк",
+        "top": 433,
+        "header": 125,
+        "visible": true
+      },
+      "errors": [],
+      "writes": []
+    },
+    "keyboard120": {
+      "selected": {
+        "focus": "Анна Орлова · vk:1003",
+        "top": 426,
+        "header": 125,
+        "visible": true
+      },
+      "next": {
+        "focus": "Открыть карточку участника",
+        "top": 461,
+        "header": 125,
+        "visible": true
+      },
+      "previous": {
+        "focus": "Все ограничения беседы",
+        "top": 353,
+        "header": 125,
+        "visible": true
+      },
+      "returned": {
+        "focus": "Анна Орлова · vk:1003Пенёк",
+        "top": 433,
+        "header": 125,
+        "visible": true
+      },
+      "errors": [],
+      "writes": []
+    },
+    "ids": {
+      "rows": [
+        "vk:1999999999",
+        "vk:2000000000",
+        "vk:3000000042",
+        "vk:10000000000"
+      ],
+      "target": "vk:3000000042",
+      "errors": [],
+      "writes": [
+        "lift"
+      ]
+    },
+    "access": {
+      "initial": 1,
+      "elapsedMs": 9421,
+      "subsequent": 1,
+      "visible": false,
+      "reads": [
+        "member_chats"
+      ],
+      "pageVisible": "visible",
+      "revoked": true,
+      "errors": [],
+      "writes": []
+    },
+    "back": {
+      "filtered": "Строк на странице\n\n10\n25\n50\n\n1–10 из 45",
+      "secondPage": "Строк на странице\n\n10\n25\n50\n\n11–20 из 45",
+      "wrongMute": 0,
+      "pending": {
+        "focus": "BUTTON",
+        "name": "vk:1000",
+        "notice": "",
+        "links": 1
+      },
+      "restored": {
+        "focus": "H3",
+        "notice": "Список обновился. Участника больше нет на этой странице.",
+        "filter": "Без анкеты 44",
+        "period": "Месяц",
+        "query": "Орлова",
+        "totals": [
+          "120",
+          "75",
+          "44",
+          "1"
+        ]
+      },
+      "trace": [
+        {
+          "kind": "BUTTON",
+          "name": "vk:1000"
+        },
+        {
+          "kind": "H3",
+          "name": "MuiTypography-r"
+        }
+      ],
+      "errors": [],
+      "writes": []
+    },
+    "button": {
+      "filtered": "Строк на странице\n\n10\n25\n50\n\n1–10 из 45",
+      "secondPage": "Строк на странице\n\n10\n25\n50\n\n11–20 из 45",
+      "wrongMute": 0,
+      "pending": {
+        "focus": "BUTTON",
+        "name": "vk:1000",
+        "notice": "",
+        "links": 1
+      },
+      "restored": {
+        "focus": "H3",
+        "notice": "Список обновился. Участника больше нет на этой странице.",
+        "filter": "Без анкеты 44",
+        "period": "Месяц",
+        "query": "Орлова",
+        "totals": [
+          "120",
+          "75",
+          "44",
+          "1"
+        ]
+      },
+      "trace": [
+        {
+          "kind": "BUTTON",
+          "name": "MuiButtonBase-r"
+        },
+        {
+          "kind": "BUTTON",
+          "name": "vk:1000"
+        },
+        {
+          "kind": "H3",
+          "name": "MuiTypography-r"
+        }
+      ],
+      "errors": [],
+      "writes": []
+    },
+    "card": {
+      "before": {
+        "fields": 16,
+        "shown": true,
+        "focus": "BUTTON",
+        "hidden": false,
+        "scroll": 0
+      },
+      "during": {
+        "fields": 16,
+        "shown": true,
+        "focus": "BUTTON",
+        "hidden": false,
+        "scroll": 0
+      },
+      "after": {
+        "fields": 16,
+        "shown": true,
+        "focus": "BUTTON",
+        "hidden": false,
+        "scroll": 0
+      },
+      "eventOps": [
+        "member_check",
+        "member_stats"
+      ],
+      "errorText": [
+        "Не удалось обновить. Показаны прежние данные за указанные даты.",
+        "Повторить",
+        "Токены — нет данных."
+      ],
+      "visiblePeriod": "Месяц",
+      "stillDates": "1 дек. 2026 г., 00:00 – 23 дек. 2026 г., 10:30 UTC",
+      "afterErrorReads": [
+        "member_stats",
+        "member_gallery"
+      ],
+      "retriedPeriod": "1 дек. 2026 г., 00:00 – 23 дек. 2026 г., 10:30 UTC",
+      "retryOperations": [
+        "member_stats",
+        "member_gallery"
+      ],
+      "denied": {
+        "fields": 0,
+        "heading": "Мои беседы"
+      },
+      "errors": [],
+      "writes": []
+    },
+    "reports": {
+      "keyboardStops": 1,
+      "arrow": true,
+      "last": true,
+      "views": [
+        {
+          "connected": [
+            true,
+            true,
+            true,
+            true
+          ],
+          "height": 1534,
+          "busy": "false",
+          "oldHidden": false,
+          "period": "Сегодня",
+          "metric": "quota",
+          "focus": "",
+          "y": 0,
+          "dates": "23 декабря 2026 г. — 23 декабря в 10:30 UTC"
+        },
+        {
+          "connected": [
+            true,
+            true,
+            true,
+            true
+          ],
+          "height": 1534,
+          "busy": "true",
+          "oldHidden": true,
+          "period": "Неделя",
+          "metric": "quota",
+          "focus": "Неделя",
+          "y": 0,
+          "dates": "23 декабря 2026 г. — 23 декабря в 10:30 UTC"
+        },
+        {
+          "connected": [
+            true,
+            true,
+            true,
+            true
+          ],
+          "height": 1534,
+          "busy": "false",
+          "oldHidden": false,
+          "period": "Неделя",
+          "metric": "quota",
+          "focus": "Неделя",
+          "y": 0,
+          "dates": "21 декабря 2026 г. — 23 декабря в 10:30 UTC"
+        },
+        {
+          "connected": [
+            true,
+            true,
+            true,
+            true
+          ],
+          "height": 1534,
+          "busy": "true",
+          "oldHidden": true,
+          "period": "Месяц",
+          "metric": "quota",
+          "focus": "Месяц",
+          "y": 0,
+          "dates": "21 декабря 2026 г. — 23 декабря в 10:30 UTC"
+        },
+        {
+          "connected": [
+            true,
+            true,
+            true,
+            true
+          ],
+          "height": 1534,
+          "busy": "false",
+          "oldHidden": false,
+          "period": "Месяц",
+          "metric": "quota",
+          "focus": "Месяц",
+          "y": 0,
+          "dates": "1 декабря 2026 г. — 23 декабря в 10:30 UTC"
+        },
+        {
+          "connected": [
+            true,
+            true,
+            true,
+            true
+          ],
+          "height": 1534,
+          "busy": "true",
+          "oldHidden": true,
+          "period": "Год",
+          "metric": "quota",
+          "focus": "Год",
+          "y": 0,
+          "dates": "1 декабря 2026 г. — 23 декабря в 10:30 UTC"
+        },
+        {
+          "connected": [
+            true,
+            true,
+            true,
+            true
+          ],
+          "height": 1534,
+          "busy": "false",
+          "oldHidden": false,
+          "period": "Год",
+          "metric": "quota",
+          "focus": "Год",
+          "y": 0,
+          "dates": "1 января 2026 г. — 23 декабря в 10:30 UTC"
+        }
+      ],
+      "late": {
+        "connected": [
+          true,
+          true,
+          true,
+          true
+        ],
+        "height": 1534,
+        "busy": "false",
+        "oldHidden": false,
+        "period": "Неделя",
+        "metric": "quota",
+        "focus": "Неделя",
+        "y": 0,
+        "dates": "21 декабря 2026 г. — 23 декабря в 10:30 UTC"
+      },
+      "retry": {
+        "connected": [
+          true,
+          true,
+          true,
+          true
+        ],
+        "height": 1534,
+        "busy": "false",
+        "oldHidden": false,
+        "period": "Сегодня",
+        "metric": "quota",
+        "y": 0,
+        "dates": "23 декабря 2026 г. — 23 декабря в 10:30 UTC"
+      },
+      "errors": [],
+      "writes": []
+    },
+    "motion": {
+      "before": {
+        "value": "312",
+        "running": 0,
+        "live": true,
+        "focus": true
+      },
+      "updated": {
+        "value": "313",
+        "running": 1,
+        "live": true,
+        "focus": true
+      },
+      "interrupted": {
+        "value": "314",
+        "running": 2,
+        "live": true,
+        "focus": true
+      },
+      "after": {
+        "value": "314",
+        "running": 0,
+        "live": true,
+        "focus": true
+      },
+      "errors": [],
+      "writes": []
+    },
+    "reduced": {
+      "before": {
+        "value": "312",
+        "running": 0,
+        "live": true,
+        "focus": true
+      },
+      "updated": {
+        "value": "313",
+        "running": 0,
+        "live": true,
+        "focus": true
+      },
+      "interrupted": {
+        "value": "314",
+        "running": 0,
+        "live": true,
+        "focus": true
+      },
+      "after": {
+        "value": "314",
+        "running": 0,
+        "live": true,
+        "focus": true
+      },
+      "errors": [],
+      "writes": []
+    },
+    "choice": {
+      "chosen": {
+        "scrollY": 0,
+        "focus": "Анна Орлова · vk:1003",
+        "top": 426,
+        "visible": true
+      },
+      "forward": {
+        "scrollY": 0,
+        "focus": "Открыть карточку участник",
+        "top": 461,
+        "visible": true
+      },
+      "back": {
+        "scrollY": 0,
+        "focus": "Все ограничения беседы",
+        "top": 353,
+        "visible": true
+      },
+      "grantY": 717,
+      "listBack": 2,
+      "errors": [],
+      "writes": []
+    },
+    "owner": {
+      "focus": "Отмена",
+      "target": true,
+      "invalid": true,
+      "discardPrompt": "Отбросить несохранённые правки?",
+      "draft": "90000",
+      "privateLinks": [
+        "Подключение",
+        "Лимиты",
+        "Диагностика",
+        "Работа Пенька",
+        "Расход токенов"
+      ],
+      "loggedOut": "Кабинет бесед",
+      "errors": [],
+      "writes": []
+    },
+    "paused": {
+      "found": 1,
+      "reset": true,
+      "errors": [],
+      "writes": []
+    },
+    "forms": {
+      "focus": "Оставить напоминание",
+      "named": true,
+      "personal": true,
+      "leave": "Отбросить несохранённые правки?",
+      "draft": "Беречь тишину",
+      "conflict": true,
+      "sections": [
+        "Закрепления",
+        "Приветствие и анкета",
+        "Поведение Пенька",
+        "Память и очистка",
+        "Сообщения и состав"
+      ],
+      "errors": [],
+      "writes": []
+    },
+    "entry": {
+      "retry": true,
+      "opened": "Диалоги",
+      "errors": [],
+      "writes": []
+    },
+    "denied": {
+      "groups": 0,
+      "errors": [],
+      "writes": []
+    },
+    "deep": {
+      "role": "Администратор Пенька",
+      "budget": 0,
+      "back": "Участники",
+      "errors": [],
+      "writes": []
+    }
+  },
+  "Первое открытие после изменения профиля": [
+    {
+      "role": "local",
+      "mini": false,
+      "width": 1366,
+      "height": 900,
+      "theme": "light",
+      "status": 200,
+      "watches": 3,
+      "before": 0,
+      "waiting": {
+        "shown": false,
+        "first": null,
+        "inert": false
+      },
+      "images": 0,
+      "checks": 1,
+      "after": 0,
+      "heading": "Участники",
+      "errors": [],
+      "calls": [
+        "member_card",
+        "watch",
+        "watch",
+        "watch",
+        "member_check",
+        "watch",
+        "watch",
+        "member_stats",
+        "watch"
+      ]
+    },
+    {
+      "role": "owner",
+      "mini": true,
+      "width": 390,
+      "height": 844,
+      "theme": "dark",
+      "status": 403,
+      "watches": 3,
+      "before": 0,
+      "waiting": {
+        "shown": false,
+        "first": null,
+        "inert": false
+      },
+      "images": 0,
+      "checks": 1,
+      "after": 0,
+      "heading": "Подключение",
+      "errors": [],
+      "calls": [
+        "member_card",
+        "watch",
+        "watch",
+        "watch",
+        "member_check",
+        "watch",
+        "watch",
+        "settings",
+        "chats",
+        "watch",
+        "watch"
+      ]
+    }
+  ]
+}

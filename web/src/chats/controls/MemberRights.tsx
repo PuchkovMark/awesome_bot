@@ -1,7 +1,7 @@
 import { canLeaveControls } from './navigation';
 import { Restrictions, RestrictMember, type RightsProps } from './Restrictions';
 import { CabinetSession } from '../../app/CabinetNavigation';
-import { useContext, useState } from 'react';
+import { useContext, useState, useLayoutEffect, useRef } from 'react';
 import {
   Alert,
   Button,
@@ -35,6 +35,20 @@ export function MemberRights({
   const [query, search] = useState('');
   const [choice, select] = useState('');
   const selected = initialMember ?? choice;
+  const heading = useRef<HTMLHeadingElement>(null);
+  const list = useRef<HTMLUListElement>(null);
+  const focus = useRef<string | undefined>(undefined);
+  useLayoutEffect(() => {
+    const user = focus.current;
+    if (initialMember || !user) return;
+    focus.current = undefined;
+    const row = Array.from(list.current?.querySelectorAll<HTMLElement>('[data-user]') ?? []).find(
+      (el) => el.dataset.user === user,
+    );
+    const target = choice ? heading.current : row;
+    target?.focus({ preventScroll: true });
+    target?.scrollIntoView?.({ block: 'nearest' });
+  }, [choice, initialMember]);
   const [count, show] = useState(80);
   const member = data.people.find((p) => p.user === selected);
   const term = query
@@ -85,6 +99,8 @@ export function MemberRights({
         <Button
           onClick={() => {
             if (canLeaveControls()) {
+              focus.current = selected;
+              show((n) => Math.max(n, data.people.findIndex((p) => p.user === selected) + 1));
               select('');
               search('');
             }
@@ -96,7 +112,9 @@ export function MemberRights({
       {member && (
         <Paper variant="outlined" sx={{ p: 2 }}>
           <Stack spacing={1}>
-            <Typography variant="h6">{label}</Typography>
+            <Typography component="h2" variant="h6" ref={heading} tabIndex={-1}>
+              {label}
+            </Typography>
             {member.present && !initialMember && session?.openMember && (
               <Button onClick={() => session.openMember?.(member.user)}>
                 Открыть карточку участника
@@ -160,13 +178,17 @@ export function MemberRights({
       )}
       {!initialMember && (
         <>
-          <List sx={{ maxHeight: 240, overflow: 'auto' }} aria-label="Участники беседы">
+          <List ref={list} sx={{ maxHeight: 240, overflow: 'auto' }} aria-label="Участники беседы">
             {filtered.slice(0, count).map((p) => (
               <ListItemButton
                 key={p.user}
+                data-user={p.user}
                 selected={selected === p.user}
                 onClick={() => {
-                  if (p.user !== selected && canLeaveControls()) select(p.user);
+                  if (p.user !== selected && canLeaveControls()) {
+                    focus.current = p.user;
+                    select(p.user);
+                  }
                 }}
               >
                 <ListItemText

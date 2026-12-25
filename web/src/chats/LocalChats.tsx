@@ -31,7 +31,7 @@ import { LiveValue } from '../shared/ui/LiveValue';
 
 import { ChatParticipants } from '../reports/participants/ChatParticipants';
 
-import { ControlPanel } from './ControlPanel';
+import { ControlPanel, ChatAccess } from './ControlPanel';
 import { canLeaveControls } from './controls/navigation';
 
 const roleNames = { creator: 'Создатель беседы', admin: 'Администратор Пенька' };
@@ -162,6 +162,8 @@ export function LocalChats({
     }
   }, [selected, data]);
 
+  if (!current && watch.access !== 'open')
+    return <ChatAccess section={section} client={client} watch={watch} back={back} />;
   if (selected && !current)
     return (
       <CabinetNavigation view="local" status={<LiveStatus status={watch.status} />}>
@@ -185,73 +187,75 @@ export function LocalChats({
     );
   if (selected && current)
     return (
-      <LiveChanges.Provider value={watch.changes}>
-        <CabinetNavigation
-          key={targetKey + '/' + current.role}
-          view="local"
-          place={{
-            view: 'local',
-            title: current.title ?? current.chatId,
-            role: roleNames[current.role],
-            back,
-            section,
-            choose: (value) => {
-              setTab(value);
-              navigate?.({
-                chatId: selected.chatId,
-                generation: selected.generation,
-                section: value,
-              });
-            },
-          }}
-          status={<LiveStatus status={watch.status} />}
-        >
-          <ReadWarning read={read} section="список бесед" />
-          <ReadWarning read={address} section="карточку беседы" />
-          <SectionErrorBoundary
-            key={targetKey + '/' + section}
-            section={
-              isEditor(section) || section === 'controls'
-                ? 'управление беседой'
-                : section === 'members'
-                  ? 'список участников'
-                  : section === 'tokens'
-                    ? 'отчёт о расходе токенов'
-                    : 'отчёт об активности'
-            }
+      <ChatAccess section={section} client={client} watch={watch} back={back}>
+        <LiveChanges.Provider value={watch.changes}>
+          <CabinetNavigation
+            key={targetKey + '/' + current.role}
+            view="local"
+            place={{
+              view: 'local',
+              title: current.title ?? current.chatId,
+              role: roleNames[current.role],
+              back,
+              section,
+              choose: (value) => {
+                setTab(value);
+                navigate?.({
+                  chatId: selected.chatId,
+                  generation: selected.generation,
+                  section: value,
+                });
+              },
+            }}
+            status={<LiveStatus status={watch.status} />}
           >
-            {isEditor(section) || section === 'controls' ? (
-              <ControlPanel
-                section={section === 'controls' ? 'welcome' : section}
-                view="local"
-                chat={current}
-                client={client}
-                denied={denied}
-              />
-            ) : section === 'overview' ? (
-              <ChatOverview client={client} chat={current} view="local" denied={denied} />
-            ) : section === 'conversation' ? (
-              <ConversationActivity client={client} chat={current} view="local" denied={denied} />
-            ) : section === 'members' ? (
-              <ChatParticipants
-                onDenied={denied}
-                key={targetKey}
-                client={client}
-                chat={current}
-                view="local"
-              />
-            ) : (
-              <SelectedReport
-                view="local"
-                onDenied={denied}
-                chat={selected}
-                client={client}
-                kind={section}
-              />
-            )}
-          </SectionErrorBoundary>
-        </CabinetNavigation>
-      </LiveChanges.Provider>
+            <ReadWarning read={read} section="список бесед" />
+            <ReadWarning read={address} section="карточку беседы" />
+            <SectionErrorBoundary
+              key={targetKey + '/' + section}
+              section={
+                isEditor(section) || section === 'controls'
+                  ? 'управление беседой'
+                  : section === 'members'
+                    ? 'список участников'
+                    : section === 'tokens'
+                      ? 'отчёт о расходе токенов'
+                      : 'отчёт об активности'
+              }
+            >
+              {isEditor(section) || section === 'controls' ? (
+                <ControlPanel
+                  section={section === 'controls' ? 'welcome' : section}
+                  view="local"
+                  chat={current}
+                  client={client}
+                  denied={denied}
+                />
+              ) : section === 'overview' ? (
+                <ChatOverview client={client} chat={current} view="local" denied={denied} />
+              ) : section === 'conversation' ? (
+                <ConversationActivity client={client} chat={current} view="local" denied={denied} />
+              ) : section === 'members' ? (
+                <ChatParticipants
+                  onDenied={denied}
+                  key={targetKey}
+                  client={client}
+                  chat={current}
+                  view="local"
+                />
+              ) : (
+                <SelectedReport
+                  view="local"
+                  onDenied={denied}
+                  chat={selected}
+                  client={client}
+                  kind={section}
+                />
+              )}
+            </SectionErrorBoundary>
+          </CabinetNavigation>
+        </LiveChanges.Provider>
+      </ChatAccess>
     );
   return (
     <CabinetNavigation view="local">

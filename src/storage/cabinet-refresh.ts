@@ -32,12 +32,14 @@ export function refreshSnapshot(
   group: (id: ChatId) => boolean,
   now: number,
   view: CabinetWatch['view'],
+  personal?: import('../contracts/cabinet-bot').CabinetTarget,
 ): CabinetLiveSnapshot | null {
   const hour = Math.floor(now / 3600000),
     day = Math.floor(hour / 24);
   const changes: CabinetLiveSnapshot['changes'] = {
     settings: stamp(
       visible.map((r) => [r.chatId, r.generation, r.role, r.state, r.pause_reason, r.enabled]),
+      ...(personal ? [personal] : []),
     ),
   };
   if (topic === 'list') {
@@ -47,19 +49,28 @@ export function refreshSnapshot(
       visible.map((r) => [group(r.chatId) ? r.journal : 0, view === 'owner' ? r.media : 0]),
     );
   } else if (topic !== 'mine') {
+    const overview = topic === 'overview' || topic === 'overview_reports';
     const r = visible[0];
     if (!r) return null;
     if (
       !group(r.chatId) &&
-      ['conversation', 'members', 'overview', 'polls', 'memory', 'access'].includes(topic)
+      [
+        'conversation',
+        'members',
+        'overview',
+        'overview_reports',
+        'polls',
+        'memory',
+        'access',
+      ].includes(topic)
     )
       return null;
-    if (topic === 'conversation' || topic === 'overview') changes.messages = stamp(hour, r.journal);
+    if (topic === 'conversation' || overview) changes.messages = stamp(hour, r.journal);
     if (topic === 'conversation') changes.movements = stamp(hour, r.roster);
-    if (topic === 'overview' || topic === 'members')
+    if (overview || topic === 'members')
       changes.participants = stamp(day, r.journal, r.roster, r.usage);
     if (topic === 'members') changes.profile = stamp(r.roster);
-    if (topic === 'tokens' || topic === 'activity')
+    if (topic === 'tokens' || topic === 'activity' || topic === 'overview_reports')
       changes.reports = stamp(hour, r.reports, r.media);
     if (topic === 'diagnostics') changes.diagnostics = stamp(hour, r.diagnostics);
     if (topic === 'budget')

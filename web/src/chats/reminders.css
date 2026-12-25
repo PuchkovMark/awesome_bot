@@ -23,7 +23,8 @@
   align-items: start;
   overflow-wrap: anywhere;
 }
-.scheduled-item strong {
+.scheduled-item strong,
+.cancellation strong {
   font-size: 0.97rem;
   display: block;
   white-space: pre-line;
@@ -32,12 +33,20 @@
   color: var(--cabinet-accent);
   font-variant-numeric: tabular-nums;
 }
-.scheduled-item small {
+.scheduled-item small,
+.cancellation small {
   display: block;
   color: var(--cabinet-muted);
   margin-top: 4px;
   font-size: 0.825rem;
   line-height: 1.55;
+}
+.cancellation {
+  max-width: 23rem;
+  overflow-wrap: anywhere;
+}
+.cancellation + .cancellation {
+  margin-top: 0.75rem;
 }
 .scheduled-item button {
   align-self: center;

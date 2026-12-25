@@ -22,7 +22,12 @@ test.each(['members', 'passport'] as const)(
         await new Promise((resolve) => {
           signal.addEventListener('abort', resolve);
         });
-      return { cursor: 'one', changes: { settings: 'unchanged' } };
+      return {
+        topic: q.topic,
+        guard: 'g'.repeat(43),
+        cursor: 'x'.repeat(43),
+        changes: { settings: 's'.repeat(43) },
+      };
     });
     const client = { detail } as unknown as CabinetClient;
     function Screen() {
