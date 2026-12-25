@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
-import type { PublishedPart } from '../src/contracts/index';
+import type { PublishedPart, UserId } from '../src/contracts/index';
 import { VkApiError } from '../src/channels/vk/api';
 import type { VkApiCall } from '../src/channels/vk/api';
 import { createVkOutbound } from '../src/channels/vk/outbound';
@@ -80,6 +80,30 @@ describe('разбиение текста VK', () => {
 });
 
 describe('отправитель VK', () => {
+  it('упоминает участника в исходной группе и не использует его ID как адрес', async () => {
+    const peer = 2_000_000_004;
+    const f = fixture(peer);
+    const send = (user: UserId, chatId = f.chatId) =>
+      f.outbound.send({
+        chatId,
+        kind: 'answer',
+        text: 'Готово',
+        mention: { user, name: 'Анна' },
+        confirmPart: f.keep,
+      });
+    for (const id of [1_999_999_999, 2_000_000_000, 3_000_000_042, 10_000_000_042]) {
+      expect((await send(`vk:${id}`)).kind).toBe('delivered');
+      expect(f.sent().at(-1)?.[1]).toMatchObject({
+        peer_ids: String(peer),
+        message: `[id${id}|Анна], Готово`,
+      });
+    }
+    for (const user of ['tg:41', 'vk:-17', 'vk:0041', 'vk:9007199254740993'] as const)
+      expect((await send(user)).kind).toBe('failed');
+    expect((await send('vk:3000000042', 'vk:41')).kind).toBe('failed');
+    expect(f.sent()).toHaveLength(4);
+  });
+
   it.each([161, 2_000_000_004])(
     'одна подтверждённая публикация ровно на границе 4000 байт в peer %s',
     async (peer) => {

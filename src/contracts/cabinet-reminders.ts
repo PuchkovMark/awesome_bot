@@ -1,5 +1,6 @@
 import type { CabinetTarget } from './cabinet-bot';
-import type { ChatId, UserId } from './identifiers';
+import type { ChatId } from './identifiers';
+import { isVkUserId } from './vk-user';
 import { bool, integer, list, nullable, oneOf, record, text } from './cabinet-controls';
 
 type View = 'owner' | 'local';
@@ -10,7 +11,6 @@ export const readsReminders = oneOf('my_reminders', 'group_reminders');
 const positive = (v: unknown): v is number => integer(v) && v > 0;
 const chat = (v: unknown): v is ChatId =>
   text(v) && /^vk:[1-9]\d{0,15}$/.test(v) && Number.isSafeInteger(Number(v.slice(3)));
-const author = (v: unknown): v is UserId => chat(v) && Number(v.slice(3)) < 2_000_000_000;
 const date = (v: unknown): v is number => integer(v) && v < 8640000000000000;
 const personal = record({ operation: oneOf('my_reminders'), view: oneOf('local', 'owner') });
 const common = record({
@@ -29,7 +29,7 @@ const row = record({
   chatId: chat,
   generation: positive,
   title: nullable(text),
-  author,
+  author: isVkUserId,
   name: nullable(text),
   mine: bool,
   state: oneOf('draft', 'pending', 'sending', 'unknown', 'delivered', 'cancelled', 'missed'),
@@ -53,12 +53,8 @@ export function validSchedule(q: ReminderQuery, v: unknown): v is CabinetSchedul
       )
         return false;
       if ((q.operation === 'my_reminders' || item.state === 'draft') && !item.mine) return false;
-      if (
-        item.kind === 'private'
-          ? item.chatId !== item.author
-          : Number(item.chatId.slice(3)) < 2_000_000_000
-      )
-        return false;
+      const group = Number(item.chatId.slice(3)) >= 2_000_000_000;
+      if (item.kind === 'private' ? group || item.chatId !== item.author : !group) return false;
       if (item.state === 'draft') return item.expiresAt !== null && item.dueAt === null;
       if (item.state === 'cancelled' && item.dueAt === null) return item.text === null;
       if (item.dueAt === null || item.timezone === null) return false;

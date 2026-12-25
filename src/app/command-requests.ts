@@ -7,7 +7,9 @@ import { participantAnswer } from './participant-answers';
 import { selectParticipant } from './participant-selection';
 import { birthdayCalendar, calendarActions, publicNames } from './birthday-calendar';
 import { StorageError } from '../storage/errors';
-import type { ConnectionScope } from '../contracts/index';
+import type { ConnectionScope, UserId } from '../contracts/index';
+import { isVkUserId } from '../contracts/vk-user';
+import { unquotedOriginalParts } from '../core/author-text';
 import type { LlmClient } from '../llm/types';
 import type { QueueHandlerInput, QueueCompletion } from '../core/chat-queue/types';
 import type { LlmAdmission } from '../core/llm-admission';
@@ -108,7 +110,7 @@ export function commandRequests(options: {
         (wanted.argument === 'time' && localMinute(text) !== undefined) ||
         (wanted.argument === 'interval' && quietInterval(text)) ||
         (wanted.argument === 'date' && parseBirthday(text)) ||
-        (wanted.argument === 'person' && /^vk:[1-9]\d{0,9}$/u.test(text)))
+        (wanted.argument === 'person' && isVkUserId(text)))
         ? { action: wanted.action, argument: text }
         : undefined;
     const confirmed =
@@ -142,7 +144,8 @@ export function commandRequests(options: {
       );
       return outcome?.kind === 'complete' ? commandChoice(outcome.text, text, available) : null;
     };
-    const mentions = options.channel.mentionedPeople(text);
+    const author = unquotedOriginalParts(text);
+    const mentions = [...new Set(author.flatMap((part) => options.channel.mentionedPeople(part)))];
     const selectedReply = pending?.action === 'questionnaireView' && mentions.length === 1;
     const command: CommandProposal | null | undefined = cancel
       ? { action: 'cancel' }
@@ -204,7 +207,7 @@ export function commandRequests(options: {
       let group = scope;
       if (!route.isGroupChat) {
         const target =
-          text.match(/(?:^|\s)(vk:2\d{9})(?=\s|$)/u)?.[1] ??
+          author.map((part) => part.match(/(?:^|\s)(vk:2\d{9})(?=\s|$)/u)?.[1]).find(Boolean) ??
           (selectedReply ? pending?.argument : null);
         if (!target || !/^vk:2\d{9}$/u.test(target))
           return reply('Укажите беседу для просмотра анкеты, например vk:2000000001.');
@@ -304,6 +307,27 @@ export function commandRequests(options: {
       person: 'Укажите одного участника, например vk:42.',
     };
     const type = operation.argument;
+    let person: UserId | undefined;
+    if (type === 'person' && operation.syntax) {
+      // Сверяем целый номер с тем, что написал автор. Цитата и начало длинного ID не выбирают цель.
+      const ids = author
+        .flatMap((part) => part.split(/\s+/u))
+        .filter((word) => word.startsWith('vk:'))
+        .map((word) => word.replace(/[.,!?]$/u, ''));
+      const argument = command.argument;
+      const direct = isVkUserId(argument);
+      person = direct ? argument : mentions[0];
+      if (
+        (argument && !direct && options.channel.questionnaireMention(argument) !== person) ||
+        (person && !isVkUserId(person)) ||
+        (direct && !confirmed && !ids.includes(argument)) ||
+        ids.some((id) => id !== person) ||
+        mentions.some((id) => id !== person) ||
+        (person && source.replyToMessageId && !param && !confirmed) ||
+        (!argument && person && author.length > 1)
+      )
+        return ask(prompts.person, 'parameter.' + operation.action);
+    }
     if (
       type &&
       type !== 'topic' &&
@@ -330,11 +354,11 @@ export function commandRequests(options: {
         );
       return ask(
         operation.description +
-          (command.argument ? ' — ' + command.argument : '') +
+          (person || command.argument ? ' — ' + (person ?? command.argument) : '') +
           (route.isGroupChat ? ' в этой беседе' : ' в личке') +
           '? Ответьте текстом «Подтверждаю» или «Отмена».',
         operation.action,
-        command.argument,
+        person ?? command.argument,
       );
     }
     if (operation.action.startsWith('birthday') && route.isGroupChat) {
@@ -367,9 +391,7 @@ export function commandRequests(options: {
       if (operation.argument) {
         const argument = command.argument;
         if (operation.argument === 'person') {
-          if (mentions.length > 1) return reply('Нужно указать одного участника.');
-          if (mentions[0]) syntax += ' ' + mentions[0];
-          else if (argument && /^vk:[1-9]\d*$/u.test(argument)) syntax += ' ' + argument;
+          if (person) syntax += ' ' + person;
           else if (argument || !source.replyToMessageId)
             return ask(
               'Укажите одного участника для действия «' +

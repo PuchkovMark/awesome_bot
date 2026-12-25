@@ -1,5 +1,5 @@
 import { test, expect } from 'vitest';
-import { fixture, answer, until } from './helpers/application-response-fixture';
+import { fixture, answer, peer, until } from './helpers/application-response-fixture';
 import { selectParticipant } from '../src/app/participant-selection';
 import { participantRegistryStore } from '../src/storage/participant-registry';
 test('учесть падеж, полное имя, ё, тёзку за пределами первой страницы и неполный состав', () => {
@@ -17,56 +17,66 @@ test('учесть падеж, полное имя, ё, тёзку за пред
   expect(selectParticipant(rows, true, 'Иллариона', 'vk:42')).toBeUndefined();
   expect(selectParticipant(rows, false, undefined, 'vk:42')).toBe('vk:42');
 });
-test('по имени отправляется анкета автора в том же порядке, что по упоминанию', async () => {
-  const app = await fixture({
-    greetings: { members: [41, 42] },
-    threshold: 40,
-    commandChoiceClient: {
-      complete: async () => ({
-        ...answer,
-        text: JSON.stringify({
-          action: 'questionnaireView',
-          argument: 'иллариона',
-          evidence: 'покажи анкету',
+test.each([41, 3_000_000_042])(
+  'по имени и упоминанию отправляется одна и та же анкета автора %i',
+  async (author) => {
+    let argument = 'иллариона';
+    const app = await fixture({
+      greetings: { members: [author, 42] },
+      threshold: 40,
+      commandChoiceClient: {
+        complete: async () => ({
+          ...answer,
+          text: JSON.stringify({
+            action: 'questionnaireView',
+            argument,
+            evidence: 'покажи анкету',
+          }),
         }),
-      }),
-    },
-  });
-  try {
-    app.name(41, 'Илларион', 'Мудрый');
-    const values = Array.from(
-      { length: 16 },
-      (_, i) => 'Позиция ' + String(i + 1).padStart(2, '0'),
-    );
-    const id = app.submit(values.map((v, i) => i + 1 + '. ' + v).join('\n'), 41);
-    await app.journaled(id);
-    await until(() =>
-      expect(participantRegistryStore(app.storage).publicMembers(app.scope, 1e9).complete).toBe(
-        true,
-      ),
-    );
-    app.at(2000);
-    await app.published(app.submit('/сохранить-анкету', 42, app.message(id)));
-    app.at(5000);
-    async function view(text: string) {
-      const start = app.sends.length;
-      app.submit(text, 42);
-      await until(() =>
-        expect(
-          app.sends
-            .slice(start)
-            .map((m) => m.text)
-            .join('\n'),
-        ).toContain(values[15]!),
+      },
+    });
+    try {
+      app.name(author, 'Илларион', 'Мудрый');
+      const values = Array.from(
+        { length: 16 },
+        (_, i) => 'Позиция ' + String(i + 1).padStart(2, '0'),
       );
-      return app.sends.slice(start).find((m) => m.text.includes(values[15]!))!.text;
+      const id = app.submit(values.map((v, i) => i + 1 + '. ' + v).join('\n'), author);
+      await app.journaled(id);
+      await until(() =>
+        expect(participantRegistryStore(app.storage).publicMembers(app.scope, 1e9).complete).toBe(
+          true,
+        ),
+      );
+      app.at(2000);
+      await app.published(app.submit('/сохранить-анкету', 42, app.message(id)));
+      app.at(5000);
+      async function view(text: string) {
+        const start = app.sends.length;
+        app.submit(text, 42);
+        await until(() =>
+          expect(
+            app.sends
+              .slice(start)
+              .map((m) => m.text)
+              .join('\n'),
+          ).toContain(values[15]!),
+        );
+        return app.sends.slice(start).find((m) => m.text.includes(values[15]!))!.text;
+      }
+      const explicit = await view('/анкета показать @id' + author);
+      app.at(7000);
+      expect(await view(`/анкета показать [id${author}|Илларион]`)).toBe(explicit);
+      app.at(9000);
+      const natural = await view('[club314|Пенёк] покажи анкету иллариона');
+      expect(natural).toBe(explicit);
+      expect(natural.match(/Позиция \d+/gu)).toEqual(values);
+      app.at(13_000);
+      argument = '@id' + author;
+      expect(await view('[club314|Пенёк] покажи анкету ' + argument)).toBe(explicit);
+      expect(app.sends.every((sent) => sent.peer_id === peer)).toBe(true);
+    } finally {
+      await app.close();
     }
-    const explicit = await view('/анкета показать @id41');
-    app.at(9000);
-    const natural = await view('[club314|Пенёк] покажи анкету иллариона');
-    expect(natural).toBe(explicit);
-    expect(natural.match(/Позиция \d+/gu)).toEqual(values);
-  } finally {
-    await app.close();
-  }
-});
+  },
+);

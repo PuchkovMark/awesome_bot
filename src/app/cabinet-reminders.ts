@@ -89,7 +89,7 @@ export function reminderRows(options: Options, actor: UserId, q: ReminderQuery, 
       ]),
     });
   }
-  if (!target) {
+  if (!target && !options.group(actor)) {
     const personal = personalReminderTarget(options.storage, actor);
     if (personal) {
       const scope = lifecycleBackend(options.storage).current(actor, true);
@@ -174,7 +174,7 @@ export function cancelReminder(
 ): CabinetResult {
   const { storage, execution } = options;
   const view = ownerControl(q.operation) ? 'owner' : 'local';
-  const personal = q.chatId === actor;
+  const personal = q.chatId === actor && !options.group(q.chatId);
   const allowed = () =>
     !signal?.aborted &&
     (personal

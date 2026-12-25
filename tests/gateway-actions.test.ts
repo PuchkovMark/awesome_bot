@@ -374,6 +374,33 @@ test('события 1 → 3 → 1, повтор первого и поддел�
     await f.stand.close();
   }
 });
+test('кнопка карточки привязана к большому ID участника и текущей беседе', async () => {
+  const f = await actionsStand();
+  try {
+    const user = 10_000_000_042;
+    const choice = { version: 1, userId: `vk:${user}` as const, labels: ['Да', 'Нет'] };
+    for (const userId of ['vk:0', 'vk:-17', 'vk:041', 'vk:9007199254740993', 'tg:41'] as const)
+      expect(
+        (await f.perform({ ...f.publish, purpose: 'card', choice: { ...choice, userId } })).status,
+      ).toBe('rejected');
+    expect((await f.perform({ ...f.publish, purpose: 'card', choice })).status).toBe('confirmed');
+    const click = f.click(11, 2, 'author', user);
+    f.stand.feed.add(
+      f.click(11, 1, 'stranger', 42),
+      click,
+      click,
+      pollMessage(f.stand.group, 22, 'после кнопки', 41),
+    );
+    await wait(() => f.stand.seen.length === 2);
+    expect(f.events).toMatchObject([
+      { chatId: f.scope.chatId, purpose: 'card', userId: choice.userId, index: 2 },
+    ]);
+    expect(f.stand.sent.filter((event) => event.method === 'messages.send')).toHaveLength(1);
+  } finally {
+    await f.stand.close();
+  }
+});
+
 test('кнопка имеет адресата, срок и поколение, старое нажатие не открывает соседний вопрос', async () => {
   const f = await actionsStand();
   try {

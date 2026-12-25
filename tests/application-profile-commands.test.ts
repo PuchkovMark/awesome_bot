@@ -15,6 +15,7 @@ import {
   until,
 } from './helpers/application-response-fixture';
 import { authConfig } from './helpers/authorization-fixture';
+import { scopeFor } from './helpers/connection-scope';
 
 const author = 'vk:41';
 const updated = 'Профиль обновлён.';
@@ -76,6 +77,25 @@ async function receivedPart(app: App, start = 0) {
   });
   return profile(app, start)!;
 }
+
+test('совпадение ID с соседней беседой не открывает в ней личный список профиля', async () => {
+  const app = await fixture({ greetings: { members: [41, peer + 1] } });
+  try {
+    const neighbor = scopeFor(app.storage, `vk:${peer + 1}`);
+    await app.storage.chats.create(neighbor, {
+      enabled: true,
+      responseMode: 'normal',
+      createdAt: 1,
+    });
+    app.submit('/профиль', peer + 1);
+    await until(() => expect(app.sends.at(-1)?.text).toContain(hint));
+    expect(app.sends.map((row) => row.peer_id)).toEqual([peer]);
+    expect(app.db.prepare('SELECT 1 FROM profile_command_lists').get()).toBeUndefined();
+    expect(app.db.prepare('SELECT 1 FROM profile_command_parts').get()).toBeUndefined();
+  } finally {
+    await app.close();
+  }
+});
 
 test('профиль выбранной беседы, пустая личка и нейтральный отказ доставки', async () => {
   const app = await fixture({});

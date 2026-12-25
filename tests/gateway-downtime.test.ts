@@ -16,9 +16,9 @@ test('отказ и возврат Пенька, смешанная страни
     });
     const page = [
       pollMessage(s.group, 2, 'Обсуждение в группе'),
-      pollMessage(s.group, 3, '[club314|Пенёк] Вопрос'),
+      pollMessage(s.group, 3, '[club314|Пенёк] Вопрос', s.group + 1),
       reply,
-      pollMessage(s.group, 5, 'Пенёк, ответь'),
+      pollMessage(s.group, 5, 'Пенёк, ответь', 10_000_000_042),
       pollMessage(41, 6, '/помощь'),
       pollMessage(s.group, 7, 'Кодекс, вопрос', 73),
       pollMessage(s.group + 1, 8, '[club314|Пенёк] Вопрос'),

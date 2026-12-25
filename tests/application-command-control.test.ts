@@ -106,48 +106,159 @@ test('переход в молчаливый режим подтверждает
   }
 });
 
-test('после изменения полномочий подтверждение относится к новой ревизии той же беседы', async () => {
-  const complete = vi
-    .fn()
-    .mockResolvedValueOnce({
+test.each([
+  ['grant', 'назначь администратором Пенька', '«[id3000000042|Саша]»'],
+  ['grant', 'назначь администратором Пенька', '«см. @id3000000042 »'],
+  ['remove', 'сними права администратора Пенька', '«[id3000000042|Саша]»'],
+  ['remove', 'сними права администратора Пенька', '\n> @id3000000042'],
+  ['grant', 'назначь администратором Пенька', '[id3000000042|Саша]'],
+] as const)(
+  'для %s просьба «%s Павла» не выбирает адресата из %s',
+  async (action, evidence, extra) => {
+    const complete = vi.fn(async () => ({
       ...answer,
-      text: JSON.stringify({
-        action: 'grant',
-        evidence: 'назначь администратором Пенька',
-        argument: 'vk:42',
-      }),
-    })
-    .mockResolvedValueOnce({
-      ...answer,
-      text: JSON.stringify({
-        action: 'remove',
-        evidence: 'сними права администратора Пенька',
-        argument: 'vk:42',
-      }),
+      text: JSON.stringify({ action, evidence, argument: 'Павла' }),
+    }));
+    const app = await fixture({
+      commandChoiceClient: { complete },
+      greetings: { members: [41, 42, 3_000_000_042] },
     });
+    try {
+      await app.storage.authorization.transaction(app.scope, (tx) => {
+        tx.grant({ userId: 'vk:41', basis: 'explicit', grantedAt: app.start, grantedBy: 'vk:73' });
+        if (action === 'remove')
+          tx.grant({
+            userId: 'vk:3000000042',
+            basis: 'explicit',
+            grantedAt: app.start,
+            grantedBy: 'vk:41',
+          });
+      });
+      const grants = () => app.db.prepare('SELECT * FROM bot_admin_grants ORDER BY user_id').all();
+      const before = grants();
+      const id = app.submit('[club314|Пенёк] ' + evidence + ' Павла. Прошлое сообщение ' + extra);
+      await until(() => expect(app.sends.length).toBeGreaterThan(0));
+      expect(grants()).toEqual(before);
+      expect(app.sends.at(-1)?.text).toContain('Укажите одного участника');
+      app.replay(id);
+      await app.journaled(app.submit('Смотрю результат', 42));
+      expect(grants()).toEqual(before);
+      expect(complete).toHaveBeenCalledOnce();
+    } finally {
+      await app.close();
+    }
+  },
+);
+
+test('обрезанный моделью номер не даёт прав другому участнику', async () => {
+  const complete = vi.fn(async () => ({
+    ...answer,
+    text: JSON.stringify({
+      action: 'grant',
+      evidence: 'назначь администратором Пенька',
+      argument: 'vk:42',
+    }),
+  }));
   const app = await fixture({
     commandChoiceClient: { complete },
-    greetings: { members: [41, 42, 73] },
+    greetings: { members: [41, 42, 4_200_000_042] },
   });
   try {
     await app.storage.authorization.transaction(app.scope, (tx) =>
       tx.grant({ userId: 'vk:41', basis: 'explicit', grantedAt: app.start, grantedBy: 'vk:73' }),
     );
-    const count = () =>
+    app.submit('[club314|Пенёк] назначь администратором Пенька vk:4200000042', 41);
+    await until(() => expect(app.sends.at(-1)?.text).toContain('Укажите одного участника'));
+    expect(
       app.db
-        .prepare("SELECT count(*) FROM bot_admin_grants WHERE chat_id=? AND user_id='vk:42'")
-        .pluck()
-        .get(app.scope.chatId);
-    expect(count()).toBe(0);
-    app.submit('[club314|Пенёк] назначь администратором Пенька vk:42', 41);
-    await until(() => expect(app.sends.at(-1)?.text).toContain('Обычное назначение выдано.'));
-    expect(count()).toBe(1);
-    app.at(3000);
-    app.submit('[club314|Пенёк] сними права администратора Пенька с vk:42', 41);
-    await until(() => expect(app.sends.at(-1)?.text).toContain('Обычное назначение снято.'));
-    expect(count()).toBe(0);
-    expect(app.complete).not.toHaveBeenCalled();
+        .prepare("SELECT user_id FROM bot_admin_grants WHERE user_id IN ('vk:42','vk:4200000042')")
+        .all(),
+    ).toEqual([]);
   } finally {
     await app.close();
   }
 });
+
+test('уточнение адресата принимает длинный ID подтверждённого участника без повторного выбора модели', async () => {
+  const complete = vi.fn(async () => ({
+    ...answer,
+    text: JSON.stringify({ action: 'grant', evidence: 'назначь администратором Пенька' }),
+  }));
+  const app = await fixture({
+    commandChoiceClient: { complete },
+    greetings: { members: [41, 73, 10_000_000_042] },
+  });
+  try {
+    await app.storage.authorization.transaction(app.scope, (tx) =>
+      tx.grant({ userId: 'vk:41', basis: 'explicit', grantedAt: app.start, grantedBy: 'vk:73' }),
+    );
+    app.submit('[club314|Пенёк] назначь администратором Пенька', 41);
+    await until(() => expect(app.sends.at(-1)?.text).toContain('Укажите одного участника'));
+    const prompt = app.message(app.sends.at(-1)!.conversation_message_id);
+    app.at(3000);
+    app.submit('vk:10000000042', 41, prompt);
+    await until(() => expect(app.sends.at(-1)?.text).toContain('Обычное назначение выдано.'));
+    expect(complete).toHaveBeenCalledOnce();
+    expect(
+      app.db
+        .prepare('SELECT chat_id FROM bot_admin_grants WHERE user_id=?')
+        .pluck()
+        .all('vk:10000000042'),
+    ).toEqual([app.scope.chatId]);
+  } finally {
+    await app.close();
+  }
+});
+
+test.each([
+  ['vk:42', 42],
+  ['@id3000000042', 3_000_000_042],
+  ['[id10000000042|Саша]', 10_000_000_042],
+] as const)(
+  'после изменения полномочий %s подтверждение относится к новой ревизии той же беседы',
+  async (argument, target) => {
+    const complete = vi
+      .fn()
+      .mockResolvedValueOnce({
+        ...answer,
+        text: JSON.stringify({
+          action: 'grant',
+          evidence: 'назначь администратором Пенька',
+          argument,
+        }),
+      })
+      .mockResolvedValueOnce({
+        ...answer,
+        text: JSON.stringify({
+          action: 'remove',
+          evidence: 'сними права администратора Пенька',
+          argument,
+        }),
+      });
+    const app = await fixture({
+      commandChoiceClient: { complete },
+      greetings: { members: [41, target, 73] },
+    });
+    try {
+      await app.storage.authorization.transaction(app.scope, (tx) =>
+        tx.grant({ userId: 'vk:41', basis: 'explicit', grantedAt: app.start, grantedBy: 'vk:73' }),
+      );
+      const count = () =>
+        app.db
+          .prepare('SELECT count(*) FROM bot_admin_grants WHERE chat_id=? AND user_id=?')
+          .pluck()
+          .get(app.scope.chatId, 'vk:' + target);
+      expect(count()).toBe(0);
+      app.submit('[club314|Пенёк] назначь администратором Пенька ' + argument, 41);
+      await until(() => expect(app.sends.at(-1)?.text).toContain('Обычное назначение выдано.'));
+      expect(count()).toBe(1);
+      app.at(3000);
+      app.submit('[club314|Пенёк] сними права администратора Пенька с ' + argument, 41);
+      await until(() => expect(app.sends.at(-1)?.text).toContain('Обычное назначение снято.'));
+      expect(count()).toBe(0);
+      expect(app.complete).not.toHaveBeenCalled();
+    } finally {
+      await app.close();
+    }
+  },
+);

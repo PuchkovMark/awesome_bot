@@ -1,5 +1,6 @@
 import { passportSections } from './chat-passport';
 import type { CabinetQuery, CabinetTarget } from './cabinet-bot';
+import { isVkUserId as user } from './vk-user';
 
 type Guard<T> = (value: unknown) => value is T;
 type Checked<G> = G extends Guard<infer T> ? T : never;
@@ -31,8 +32,6 @@ export const list =
   (v): v is T[] =>
     Array.isArray(v) && v.every(check);
 const mode = oneOf('normal', 'silent', 'active');
-const user = (v: unknown): v is import('./identifiers').UserId =>
-  text(v) && /^vk:[1-9][0-9]{0,9}$/.test(v) && Number(v.slice(3)) < 2000000000;
 const pinSource = record({ number: text, author: text, at: integer, hash: text });
 const state = record({
   pin: record({

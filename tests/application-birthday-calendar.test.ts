@@ -6,7 +6,8 @@ import { profileFixture, alice, twin, set } from './helpers/profile-fact-fixture
 test('календарь проверяет хвост состава, переживает недоступность порции и отзыв доступа', async () => {
   const f = await profileFixture();
   try {
-    const users = Array.from({ length: 120 }, (_, i) => `vk:${41 + i}` as const);
+    const users = Array.from({ length: 119 }, (_, i) => `vk:${41 + i}` as const);
+    users.push('vk:9000000042');
     const scope = await f.chat(undefined, users);
     await f.message(scope, twin, '98', Date.now());
     const calls: number[] = [];
@@ -24,6 +25,7 @@ test('календарь проверяет хвост состава, пере�
     );
     expect(calls).toEqual([100, 20]);
     expect(answer.text).toContain('30 декабря (сегодня)');
+    expect(answer.text).toContain('vk:9000000042 — 30 декабря (сегодня)');
     expect(answer.text.match(/\(сегодня\)/gu)).toHaveLength(20);
     const earlier = await calendar.answer(
       new AbortController().signal,

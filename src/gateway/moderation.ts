@@ -3,6 +3,7 @@ import { isVkGroupChat, vkCmid, vkRecord } from '../channels/vk/normalize';
 import { VkApiError, type VkApi } from '../channels/vk/api';
 import type { GatewayPeer } from '../channels/vk/gateway-protocol';
 import type { ModerationStatus } from '../contracts/moderation';
+import { vkUserLocalId } from '../contracts/vk-user';
 import type { Access } from './availability';
 import { actionHash } from './action-delivery';
 
@@ -31,18 +32,12 @@ export async function moderate(
   )
     return 'rejected';
   const { target, generation, verify } = r;
-  if (
-    typeof a.id !== 'string' ||
-    !/^[a-z0-9_-]{8,150}$/iu.test(a.id) ||
-    typeof a.user !== 'string' ||
-    !/^vk:[1-9]\d{0,9}$/.test(a.user)
-  )
+  const user = vkUserLocalId(a.user);
+  if (typeof a.id !== 'string' || !/^[a-z0-9_-]{8,150}$/iu.test(a.id) || user === undefined)
     return 'rejected';
-  const user = Number(a.user.slice(3));
   const kick = a.kind === 'kick';
   const check = a.kind === 'check';
   if (
-    user >= 2000000000 ||
     (!kick && !check && a.kind !== 'delete') ||
     Object.keys(a).length !== (check ? 3 : kick ? 4 : 5)
   )

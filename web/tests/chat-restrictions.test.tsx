@@ -15,9 +15,16 @@ test('ограничения отсутствующего участника м�
     moderation: true,
     complete: true,
     restrictions: [
-      { user: 'vk:12', revision: 'test', kind: 'ban', start: 1, until: null, outcome: 'unknown' },
+      {
+        user: 'vk:3000000042',
+        revision: 'test',
+        kind: 'ban',
+        start: 1,
+        until: null,
+        outcome: 'unknown',
+      },
     ],
-    people: (['vk:10', 'vk:11'] as const).map((user) => ({
+    people: (['vk:10', 'vk:30000000042'] as const).map((user) => ({
       user,
       name: 'Иван',
       role: 'member',
@@ -39,13 +46,13 @@ test('ограничения отсутствующего участника м�
       );
     await click('Снять бан');
     expect(save).toHaveBeenCalledWith(
-      { kind: 'lift', user: 'vk:12', revision: 'test' },
-      { text: expect.stringContaining('vk:12'), decision: 'Снять бан' },
+      { kind: 'lift', user: 'vk:3000000042', revision: 'test' },
+      { text: expect.stringContaining('vk:3000000042'), decision: 'Снять бан' },
     );
     await click('vk:10');
     expect(node.textContent).not.toContain('Снять права Пенька');
-    await click('vk:11');
-    expect(node.textContent).not.toContain('vk:12');
+    await click('vk:30000000042');
+    expect(node.textContent).not.toContain('vk:3000000042');
     expect(node.textContent).toContain('Права Пенька');
     expect(node.textContent).toContain('Роль в VK');
     await click('Мут');
@@ -54,7 +61,7 @@ test('ограничения отсутствующего участника м�
     await act(async () => manual.click());
     await click('Мут');
     expect(save).toHaveBeenCalledWith(
-      { kind: 'mute', user: 'vk:11', at: null },
+      { kind: 'mute', user: 'vk:30000000042', at: null },
       expect.stringContaining('до ручного снятия'),
       undefined,
       expect.any(Function),
@@ -82,7 +89,7 @@ test('ограничения отсутствующего участника м�
     });
     await click('Мут');
     expect(save).toHaveBeenLastCalledWith(
-      { kind: 'mute', user: 'vk:11', at: deadline },
+      { kind: 'mute', user: 'vk:30000000042', at: deadline },
       expect.stringContaining('9 января 2030 г. в 12:30 · Europe/Moscow'),
       undefined,
       expect.any(Function),

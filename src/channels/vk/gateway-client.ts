@@ -20,6 +20,7 @@ import {
   type GatewayPeer,
 } from './gateway-protocol';
 import { vkRecord, type VkIncoming } from './normalize';
+import { isVkUserId } from '../../contracts/vk-user';
 import { VkRequestCancelled, type VkRequestGuard } from './rate-limit';
 import type { VkPollTransport } from './long-poll';
 
@@ -134,12 +135,7 @@ export function gatewayClient(options: ClientOptions) {
       import('../../contracts/identifiers').UserId,
       { day: number; month: number } | null
     >();
-    if (
-      !peer ||
-      !valid() ||
-      scope.chatId !== 'vk:' + target ||
-      !users.every((id) => /^vk:[1-9]\d*$/u.test(id))
-    )
+    if (!peer || !valid() || scope.chatId !== 'vk:' + target || !users.every(isVkUserId))
       return result;
     const rows = await peer.call(
       'birthdays',

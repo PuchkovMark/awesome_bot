@@ -2,6 +2,7 @@ import type { PrivateBridgeStore } from '../../storage/vk-private-bridge';
 import { randomInt, createHash } from 'node:crypto';
 import type { QuestionnaireInvitationDispatch } from '../../core/greetings/invitation';
 import type { OutgoingMessage, PublishedPart } from '../../contracts/index';
+import { vkUserLocalId } from '../../contracts/vk-user';
 import { VkApiError, vkErrorCode, vkReadRetryable } from './api';
 import type { GeneratedPhotoPublication } from '../../contracts/image-generation';
 import type { PresentationImage } from '../../contracts/presentation-image';
@@ -565,15 +566,8 @@ export function createVkOutbound(options: {
       };
     }
     const prefix = epoch || options.gatewayOwner === peer ? penekPrefix : '';
-    const account = input.mention && vkLocalId(input.mention.user);
-    if (
-      input.mention &&
-      (!account ||
-        account < 0 ||
-        isVkGroupChat(account) ||
-        !isVkGroupChat(peer) ||
-        input.kind !== 'answer')
-    )
+    const account = vkUserLocalId(input.mention?.user);
+    if (input.mention && (account === undefined || !isVkGroupChat(peer) || input.kind !== 'answer'))
       return { kind: 'failed', confirmedParts: 0 };
     if (
       input.massReminder &&
@@ -1023,7 +1017,7 @@ export function createVkOutbound(options: {
     answerPrefix(chatId: VkSendRequest['chatId'], mention?: VkSendRequest['mention']) {
       const peer = vkLocalId(chatId);
       const owner = peer && (linked(peer) || options.gatewayOwner === peer);
-      const id = mention && vkLocalId(mention.user);
+      const id = vkUserLocalId(mention?.user);
       return (owner ? penekPrefix : '') + (id && mention ? vkMentionPrefix(id, mention.name) : '');
     },
     async planTimestamp(

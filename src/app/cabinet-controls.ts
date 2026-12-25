@@ -207,7 +207,9 @@ export async function cabinetControls(
   const binding = controlBinding(session, owner ? 'owner' : 'local');
   if (
     'requestId' in query &&
-    ('action' in query ? query.action.kind === 'cancelReminder' : query.chatId === actor)
+    ('action' in query
+      ? query.action.kind === 'cancelReminder'
+      : query.chatId === actor && !options.group(query.chatId))
   ) {
     return cancelReminder(options, actor, query, binding, signal);
   }

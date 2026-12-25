@@ -1,6 +1,7 @@
 import type { ControlContext } from './cabinet-controls';
 import type { ControlState } from '../contracts/cabinet-controls';
 import type { UserId } from '../contracts/index';
+import { isVkUserId } from '../contracts/vk-user';
 import type { Outcome } from '../storage/cabinet-control-requests';
 export function memberRights({ tx, initialAdmins }: ControlContext, user: UserId) {
   if (tx.isRevoked(user)) return 'revoked';
@@ -26,31 +27,29 @@ export function people(ctx: ControlContext): ControlState['people'] {
     .pluck()
     .all(scope.chatId, scope.chatId) as UserId[];
   const ids = new Set([...present.keys(), ...known]);
-  return [...ids]
-    .filter((user) => /^vk:[1-9]\d*$/.test(user))
-    .map((user) => {
-      const row = present.get(user);
-      const role = row?.creator ? 'creator' : (row?.role ?? 'unknown');
-      const bot = memberRights(ctx, user);
-      const mutable =
-        !!row &&
-        (role !== 'unknown' || !!row.kickable) &&
-        !!row.joinedAt &&
-        user !== ctx.actor &&
-        user !== ctx.options.ownerId &&
-        bot === 'none' &&
-        role !== 'creator';
-      return {
-        user,
-        mutable,
-        name: names?.get(user) ?? null,
-        role,
-        bot,
-        present: !!row,
-        canAssign: canChangeAssignment(ctx, user, bot, !!row),
-        kickable: mutable && !!row?.kickable && !!row.joinedAt,
-      };
-    });
+  return [...ids].filter(isVkUserId).map((user) => {
+    const row = present.get(user);
+    const role = row?.creator ? 'creator' : (row?.role ?? 'unknown');
+    const bot = memberRights(ctx, user);
+    const mutable =
+      !!row &&
+      (role !== 'unknown' || !!row.kickable) &&
+      !!row.joinedAt &&
+      user !== ctx.actor &&
+      user !== ctx.options.ownerId &&
+      bot === 'none' &&
+      role !== 'creator';
+    return {
+      user,
+      mutable,
+      name: names?.get(user) ?? null,
+      role,
+      bot,
+      present: !!row,
+      canAssign: canChangeAssignment(ctx, user, bot, !!row),
+      kickable: mutable && !!row?.kickable && !!row.joinedAt,
+    };
+  });
 }
 export function assignment(ctx: ControlContext, user: UserId, grant: boolean): Outcome {
   const { actor, tx, roster, now } = ctx;

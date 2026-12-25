@@ -1,6 +1,6 @@
 import type { QuestionnaireInvitationDispatch } from '../../core/greetings/invitation';
 import { questionnaireInvitationWarning } from '../../core/questionnaire/text';
-import { vkId } from './normalize';
+import { vkUserLocalId } from '../../contracts/vk-user';
 import { vkMessageLength } from './outbound-text';
 
 const others = '\nОстальные новички тоже могут ответить на список.';
@@ -33,9 +33,8 @@ function formatInvitationBody(
   const { questions } = invitation;
   const mentions = new Map<number, { name: string; confirmedAt: number }>();
   for (const { user, name, confirmedAt } of invitation.recipients) {
-    // Здесь ID подтверждённого участника. Порог для типа диалога относится к peer_id.
-    const id = vkId(Number(user.slice(3)));
-    if (id === undefined || id <= 0 || user !== `vk:${id}`) return null;
+    const id = vkUserLocalId(user);
+    if (id === undefined) return null;
     const safe =
       name
         ?.replace(/[^\p{L}\p{N}\p{M} '-]+/gu, ' ')

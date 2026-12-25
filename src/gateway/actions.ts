@@ -10,6 +10,7 @@ import { penekPrefix, vkAnswerFits } from '../channels/vk/outbound-text';
 import type { PrivateBridgeStore } from '../storage/vk-private-bridge';
 import { sourceReferences } from './attachments';
 import type { ActionCapability, ActionResult, ChatAction } from '../contracts/actions';
+import { vkUserLocalId } from '../contracts/vk-user';
 import { VkApiError } from '../channels/vk/api';
 import type { VkApi } from '../channels/vk/api';
 import { VkRequestCancelled, type VkRequestGuard } from '../channels/vk/rate-limit';
@@ -30,9 +31,8 @@ function cmid(value: unknown) {
   return typeof value === 'string' && String(Number(value)) === value && vkCmid(Number(value));
 }
 function actor(value: unknown) {
-  const user =
-    typeof value === 'string' && /^vk:[1-9]\d*$/u.test(value) && vkCmid(Number(value.slice(3)));
-  check(user && !isVkGroupChat(user));
+  const user = vkUserLocalId(value);
+  check(user !== undefined);
   return user;
 }
 

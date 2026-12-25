@@ -3,6 +3,7 @@ import type { VkApi } from '../channels/vk/api';
 import { VkRequestCancelled } from '../channels/vk/rate-limit';
 import { parseBirthday } from '../core/birthdays/sources';
 import type { Access } from './availability';
+import { vkUserNumber } from '../contracts/vk-user';
 
 export async function readBirthdays(
   api: VkApi,
@@ -23,7 +24,7 @@ export async function readBirthdays(
     !users.length ||
     users.length > 100 ||
     new Set(users).size !== users.length ||
-    !users.every((id) => Number.isSafeInteger(id) && id > 0 && id < 2_000_000_000)
+    !users.every((id) => vkUserNumber(id) !== undefined)
   )
     throw new VkRequestCancelled();
   const isCurrent = () => {

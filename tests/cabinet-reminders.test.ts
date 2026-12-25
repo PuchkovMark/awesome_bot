@@ -32,7 +32,7 @@ test('два списка различают личные и общие запи
   try {
     const group = { operation: 'group_reminders', view: 'local', ...f.target } as const;
     const store = reminderStore(f.storage);
-    const other = 'vk:12';
+    const other = 'vk:10000000042';
     const room = scopeFor(f.storage, 'vk:2000000002');
     await f.storage.chats.create(room, { enabled: true, responseMode: 'normal', createdAt: 1 });
     expect(cabinetQuery({ ...mine, chatId: other })).toBeUndefined();
@@ -59,10 +59,14 @@ test('два списка различают личные и общие запи
       50,
     );
     store.group.save(room, f.actor, 'another', now, fields, now, 50);
-    expect((await list(f, group)).map((r) => [r.text, r.mine])).toEqual([
-      ['Всем', false],
-      ['Встреча', true],
+    const rows = await list(f, group);
+    expect(rows.map((r) => [r.text, r.mine, r.author])).toEqual([
+      ['Всем', false, other],
+      ['Встреча', true, f.actor],
     ]);
+    expect(
+      validSchedule(mine, { items: [{ ...rows[0], kind: 'private', mine: true, chatId: other }] }),
+    ).toBe(false);
     expect((await list(f, mine)).map((r) => r.kind + '/' + r.id).sort()).toEqual([
       'group/1',
       'private/1',
@@ -86,6 +90,41 @@ test('два списка различают личные и общие запи
     await f.storage.close();
   }
 });
+test('адрес другой группы не становится личным расписанием администратора с таким же ID', async () => {
+  const f = await controlFixture({ clock: () => now });
+  try {
+    const actor = 'vk:2000000002';
+    const other = scopeFor(f.storage, actor);
+    await f.storage.chats.create(other, { enabled: true, responseMode: 'normal', createdAt: 1 });
+    f.db
+      .prepare(
+        "INSERT INTO bot_admin_grants(chat_id,user_id,basis,granted_at) VALUES(?,?, 'explicit',1)",
+      )
+      .run(f.scope.chatId, actor);
+    const store = reminderStore(f.storage);
+    store.group.save(f.scope, actor, 'own', now, fields, now, 50);
+    store.group.save(other, f.actor, 'other', now, { ...fields, text: 'Другая беседа' }, now, 50);
+    const items = await list(f, mine, actor);
+    expect(items).toMatchObject([{ kind: 'group', author: actor, chatId: f.scope.chatId }]);
+    const denied = await f.call(
+      actor,
+      {
+        operation: 'local_prepare',
+        chatId: actor,
+        generation: other.generation,
+        requestId: randomUUID(),
+        action: { kind: 'cancelReminder', id: 1, source: 'private' },
+        expected: items[0]!.version,
+        ticket: null,
+      },
+      f.session,
+    );
+    expect(denied).toMatchObject({ ok: false, error: 'forbidden' });
+  } finally {
+    await f.storage.close();
+  }
+});
+
 test('личный ответ и черновик меняют только отметки автора', async () => {
   const f = await controlFixture({ clock: () => now });
   try {

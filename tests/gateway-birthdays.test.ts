@@ -2,6 +2,40 @@ import { expect, test } from 'vitest';
 import type { ConnectionScope } from '../src/contracts/index';
 import { gatewayStand } from './helpers/gateway-stand';
 
+test('порог адреса не обрывает смешанный список дат, неизвестные участники не запрашиваются', async () => {
+  const people = [1_999_999_999, 2_000_000_000, 3_000_000_042, 10_000_000_042];
+  const s = await gatewayStand({
+    async request(method) {
+      if (method === 'messages.getConversationMembers')
+        return { items: people.map((member_id) => ({ member_id })) };
+      if (method === 'users.get')
+        return people.map((id, i) => ({ id, bdate: i === 1 ? '' : `${i + 1}.5.2000` }));
+      throw Error('Неожиданный запрос');
+    },
+  });
+  try {
+    const bot = await s.startBot();
+    const scope = { chatId: `vk:${s.group}`, generation: 1 } as ConnectionScope;
+    const signal = new AbortController().signal;
+    const users = [...people, 99].map((id) => `vk:${id}` as const);
+    expect([...(await bot.birthdays(scope, users, signal))]).toEqual([
+      ['vk:1999999999', { day: 1, month: 5 }],
+      ['vk:2000000000', null],
+      ['vk:3000000042', { day: 3, month: 5 }],
+      ['vk:10000000042', { day: 4, month: 5 }],
+    ]);
+    expect(s.sent.map((call) => call.params)).toEqual([
+      { peer_id: s.group, member_ids: [...people, 99].join(',') },
+      { user_ids: people.join(','), fields: 'bdate' },
+    ]);
+    for (const invalid of ['tg:41', 'vk:-42', 'vk:9007199254740993', 'vk:0041'] as const)
+      expect((await bot.birthdays(scope, [invalid], signal)).size).toBe(0);
+    expect(s.sent).toHaveLength(2);
+  } finally {
+    await s.close();
+  }
+});
+
 test('шлюз независимо ограничивает состав, отбрасывает год и не кеширует дату', async () => {
   let removed = false;
   const s = await gatewayStand({

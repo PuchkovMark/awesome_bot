@@ -28,6 +28,7 @@ import { createVkInbound } from './inbound';
 import type { VkInboundOptions } from './inbound';
 import type { VkPollTransport } from './long-poll';
 import { isVkGroupChat, vkRecord } from './normalize';
+import { isVkUserId } from '../../contracts/vk-user';
 import { createVkOutbound, vkLocalId } from './outbound';
 import type { VkInlineKeyboard } from './outbound';
 import { createVkIntroduction } from './introduction';
@@ -369,8 +370,10 @@ export function createVkChannel(
       return [
         ...new Set(
           Array.from(
-            text.matchAll(/\[id([1-9]\d*)\|[^\]\r\n]+\]/gu),
-            (match) => `vk:${match[1]}` as UserId,
+            text.matchAll(
+              /\[id([1-9]\d*)\|[^[\]\r\n]+\]|(?:^|\s)@id([1-9]\d*)(?=[.,!?]?(?:\s|$))/gu,
+            ),
+            (match) => `vk:${match[1] ?? match[2]}` as UserId,
           ),
         ),
       ];
@@ -752,13 +755,12 @@ export function createVkChannel(
       return confirmServicePart(scope, text, { ...guard, beforeSend: guard.isCurrent });
     },
     questionnaireMention(text: string): UserId | null {
-      const bracket = /^\[id([1-9]\d*)\|[^\]\r\n]+\]$/u.exec(text);
+      const bracket = /^\[id([1-9]\d*)\|[^[\]\r\n]+\]$/u.exec(text);
       const plain = /^@id([1-9]\d*)$/u.exec(text);
       const id = bracket?.[1] ?? plain?.[1];
       if (!id) return null;
       const user = `vk:${id}` as const;
-      const local = vkLocalId(user);
-      return local !== undefined && !isVkGroupChat(local) ? user : null;
+      return isVkUserId(user) ? user : null;
     },
     async sendGreeting(
       scope: ConnectionScope,

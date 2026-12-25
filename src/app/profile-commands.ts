@@ -2,6 +2,7 @@ import type { ChatId, ConnectionScope, IncomingMessage, UserId } from '../contra
 import type { createVkChannel } from '../channels/vk/channel';
 import { isVkGroupChat, vkChatId, type VkIncoming } from '../channels/vk/normalize';
 import { vkLocalId } from '../channels/vk/outbound';
+import { vkUserLocalId } from '../contracts/vk-user';
 import type { createAuthorizationService } from '../core/authorization/service';
 import type { createLifecycleService } from '../core/lifecycle/service';
 import { StorageError } from '../storage/errors';
@@ -68,6 +69,8 @@ export function createProfileCommands(options: {
   });
 
   async function directScope(actor: UserId, current: () => boolean) {
+    const peer = vkUserLocalId(actor);
+    if (peer === undefined || isVkGroupChat(peer)) return null;
     let scope: ConnectionScope;
     try {
       scope = lifecycle.admissionScope(actor);

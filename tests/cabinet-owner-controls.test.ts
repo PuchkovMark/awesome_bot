@@ -286,8 +286,8 @@ test('одинаковый пользователь в двух режимах �
 });
 
 test('владелец назначает администратора, сохраняет защиту участников и снимает ограничения', async () => {
-  const user = 'vk:33',
-    creator = 'vk:55';
+  const user = 'vk:10000000042',
+    creator = 'vk:3000000042';
   const moderate = vi.fn<Moderate>(async (_scope, _op, current) =>
     current() ? 'confirmed' : 'rejected',
   );

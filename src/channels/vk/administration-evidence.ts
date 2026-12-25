@@ -6,14 +6,10 @@ import type {
 } from '../../contracts/index';
 import type { AdministrationInvite } from '../../storage/lifecycle-store';
 import type { VkApi } from './api';
-import { isVkGroupChat, vkId, vkRecord } from './normalize';
+import { vkUserLocalId, vkUserNumber } from '../../contracts/vk-user';
+import { isVkGroupChat, vkRecord } from './normalize';
 import { vkLocalId } from './outbound';
 import type { VkRequestGuard } from './rate-limit';
-
-function humanId(value: unknown): number | undefined {
-  const id = vkId(value);
-  return id !== undefined && id > 0 && !isVkGroupChat(id) ? id : undefined;
-}
 
 export function createVkAdministrationEvidence(api: Pick<VkApi, 'request'>, groupId: number) {
   const community = -groupId;
@@ -156,11 +152,9 @@ export function createVkAdministrationEvidence(api: Pick<VkApi, 'request'>, grou
           };
         }
         if (settings?.state !== 'in') return unavailable;
-        const owner = humanId(settings.owner_id);
-        const inviter = input.invite ? humanId(vkLocalId(input.invite.actorId)) : undefined;
-        const ids = input.admins
-          .map((id) => humanId(vkLocalId(id)))
-          .filter((id) => id !== undefined);
+        const owner = vkUserNumber(settings.owner_id);
+        const inviter = vkUserLocalId(input.invite?.actorId);
+        const ids = input.admins.map(vkUserLocalId).filter((id) => id !== undefined);
         if (owner !== undefined) ids.push(owner);
         if (inviter !== undefined) ids.push(inviter);
         const roster = await members(peer, [community, ...ids], guard);
@@ -206,7 +200,7 @@ export function createVkAdministrationEvidence(api: Pick<VkApi, 'request'>, grou
       guard: VkRequestGuard,
     ): Promise<boolean> {
       const peer = vkLocalId(scope.chatId),
-        user = humanId(vkLocalId(userId));
+        user = vkUserLocalId(userId);
       if (
         peer === undefined ||
         !isVkGroupChat(peer) ||

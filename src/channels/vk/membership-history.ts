@@ -1,5 +1,6 @@
 import { VkApiError, type VkApi } from './api';
-import { isVkGroupChat, vkCmid, vkId, vkRecord } from './normalize';
+import { vkCmid, vkId, vkRecord } from './normalize';
+import { vkUserNumber } from '../../contracts/vk-user';
 import type { UserId } from '../../contracts/identifiers';
 
 export interface HistoricalMovement {
@@ -8,10 +9,6 @@ export interface HistoricalMovement {
   change: 'joined' | 'left' | 'removed';
 }
 type Read = Pick<VkApi, 'request'>;
-function human(value: unknown) {
-  const id = vkId(value);
-  return id !== undefined && id > 0 && !isVkGroupChat(id) ? id : undefined;
-}
 function time(value: unknown) {
   return typeof value === 'number' && value > 0 && Number.isSafeInteger(value * 1000)
     ? value * 1000
@@ -23,7 +20,7 @@ function action(row: Record<string, unknown>, peer: number): HistoricalMovement 
     at = time(row.date);
   if (!a || !at) return;
   const byLink = a.type === 'chat_invite_user_by_link';
-  const person = human(a.member_id ?? (byLink ? row.from_id : undefined));
+  const person = vkUserNumber(a.member_id ?? (byLink ? row.from_id : undefined));
   if (!person) return;
   if (byLink) return { user: `vk:${person}`, at, change: 'joined' };
   const actor = vkId(row.from_id);
@@ -110,7 +107,7 @@ export async function readVkMembershipHistory(
       throw Error('Состав изменился во время чтения VK.');
     expected = count;
     for (const row of rows) {
-      const person = human(row.member_id),
+      const person = vkUserNumber(row.member_id),
         at = time(row.join_date);
       if (person && at && at >= from && at <= through) {
         const fact: HistoricalMovement = { user: `vk:${person}`, at, change: 'joined' };
